@@ -56,6 +56,7 @@
         "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
         "  CASE WHEN sigla_uf IN ('AC', 'AM', 'AP', 'PA', 'RO', 'RR', 'TO') THEN 'Região Norte' ELSE 'Demais regiões' END AS regiao,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN id_deputado END AS id_deputado,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN valor_liquido_total END AS valor_deputados,\n",
         "  cnpj_cpf_fornecedor AS cnpj,\n",
         "  qtd_lancamentos AS lancamentos,\n",
@@ -119,6 +120,7 @@
         "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
         "  CASE WHEN sigla_uf IN ('AC', 'AM', 'AP', 'PA', 'RO', 'RR', 'TO') THEN 'Região Norte' ELSE 'Demais regiões' END AS regiao,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN id_deputado END AS id_deputado,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN valor_liquido_total END AS valor_deputados,\n",
         "  cnpj_cpf_fornecedor AS cnpj,\n",
         "  qtd_lancamentos AS lancamentos,\n",
@@ -134,6 +136,7 @@
         "SELECT tipo, uf, partido,\n",
         "  concat(partido, '-', uf) AS partido_uf,\n",
         "  deputado,\n",
+        "  concat(deputado, ' (', partido, '-', uf, ')') AS deputado_filtro,\n",
         "  initcap(lower(coalesce(f.fornecedor, 'Não informado'))) AS fornecedor,\n",
         "  CASE length(g.cnpj)\n",
         "      WHEN 14 THEN regexp_replace(g.cnpj, '^(\\\\d{2})(\\\\d{3})(\\\\d{3})(\\\\d{4})(\\\\d{2})$', '$1.$2.$3/$4-$5')\n",
@@ -179,6 +182,7 @@
         "  CAST(row_number() OVER (PARTITION BY tipo ORDER BY valor DESC, deputado) AS INT) AS posicao,\n",
         "  posicao_total,\n",
         "  deputado, uf, partido,\n",
+        "  concat(deputado, ' (', partido, '-', uf, ')') AS deputado_filtro,\n",
         "  concat(partido, '-', uf) AS partido_uf,\n",
         "  translate(format_number(lancamentos, 0), ',', '.') AS lancamentos,\n",
         "  concat('R$ ', translate(format_number(valor, 2), ',.', '.,')) AS valor_fmt,\n",
@@ -347,7 +351,7 @@
           "position": {
             "x": 0,
             "y": 1,
-            "width": 3,
+            "width": 2,
             "height": 2
           }
         },
@@ -406,7 +410,68 @@
             }
           },
           "position": {
-            "x": 3,
+            "x": 2,
+            "y": 1,
+            "width": 2,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_deputado",
+            "queries": [
+              {
+                "name": "filtro_deputado_base",
+                "query": {
+                  "datasetName": "base",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_base_deputados",
+                "query": {
+                  "datasetName": "base_deputados",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_base"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_base_deputados"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Deputado",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
             "y": 1,
             "width": 3,
             "height": 2
@@ -467,7 +532,7 @@
             }
           },
           "position": {
-            "x": 6,
+            "x": 7,
             "y": 1,
             "width": 3,
             "height": 2
@@ -528,9 +593,9 @@
             }
           },
           "position": {
-            "x": 9,
+            "x": 10,
             "y": 1,
-            "width": 3,
+            "width": 2,
             "height": 2
           }
         },
@@ -1262,7 +1327,7 @@
             "name": "fonte_2",
             "multilineTextboxSpec": {
               "lines": [
-                "Os 3 filtros valem para as duas tabelas"
+                "Os 4 filtros valem para as duas tabelas"
               ]
             }
           },
@@ -1342,7 +1407,7 @@
           "position": {
             "x": 0,
             "y": 1,
-            "width": 4,
+            "width": 3,
             "height": 2
           }
         },
@@ -1401,9 +1466,9 @@
             }
           },
           "position": {
-            "x": 4,
+            "x": 3,
             "y": 1,
-            "width": 4,
+            "width": 3,
             "height": 2
           }
         },
@@ -1462,9 +1527,70 @@
             }
           },
           "position": {
-            "x": 8,
+            "x": 6,
             "y": 1,
-            "width": 4,
+            "width": 3,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_deputado_p2",
+            "queries": [
+              {
+                "name": "filtro_deputado_p2_fornecedores",
+                "query": {
+                  "datasetName": "fornecedores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_p2_deputados",
+                "query": {
+                  "datasetName": "deputados",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_p2_fornecedores"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_p2_deputados"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Deputado",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 1,
+            "width": 3,
             "height": 2
           }
         },
