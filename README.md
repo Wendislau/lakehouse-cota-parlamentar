@@ -42,15 +42,79 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
 
 ## Painel no Databricks
 
-![Painel AI/BI da cota parlamentar: indicadores, gasto por tipo, por mês, por partido e por UF](docs/evidencias/dashboard_visao_geral.png)
+Painel AI/BI "Raio-X da Cota Parlamentar · Painel", com 3 páginas sobre as tabelas Gold, versionado
+no bundle ([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)).
 
-*Painel AI/BI "Raio-X da Cota Parlamentar · Painel", versionado no bundle
-([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)) e publicado
-sobre as tabelas Gold. Filtros de UF, partido, deputado, tipo de despesa e mês valem para todos os
-indicadores e gráficos; os títulos são neutros e os números do país ficam nos subtítulos ("Brasil:"). A segunda página traz os fornecedores pagos pelos deputados da seleção (uma linha por
-fornecedor × deputado) e o ranking de deputados no tipo de despesa escolhido, com os filtros de tipo, UF, partido e
-deputado valendo para as duas tabelas; a terceira, os pontos de atenção.*
+**Convenções:** azul = valor, laranja = destaque, cinza = "Outros". Os títulos são neutros e seguem
+os filtros; os números do país ficam no subtítulo, depois de "Brasil:" (ou "Brasil, sem filtros:").
 
+### Página 1 · Visão geral
+
+*Quanto se gasta, em quê, quando e por quem?* Base: `gold.gasto_detalhado`.
+
+**Filtros:** UF, Partido, Deputado, Tipo de despesa e Mês, valendo para todos os números e gráficos da página.
+
+| Widget | O que mostra |
+|---|---|
+| 5 indicadores | total reembolsado, lançamentos, deputados com despesa, gasto médio por deputado e fornecedores distintos |
+| 3 manchetes | os achados do ano todo, sem filtros: divulgação é 39%, TAM/GOL/Azul nas passagens, top 5 do Norte |
+| Gasto por tipo de despesa | os 8 maiores tipos e "Outros"; divulgação em laranja |
+| Gasto por mês | valor líquido por mês de competência |
+| Gasto por partido | os 10 maiores partidos e "Outros" |
+| Gasto médio por deputado, por UF | valor dividido pelos deputados com gasto na UF; Região Norte em laranja |
+
+**Exemplos:** escolha um deputado para ver o perfil de gasto dele mês a mês; filtre *Combustíveis* e
+compare PE com SP no gráfico por partido.
+
+![Página 1: indicadores, gasto por tipo e por mês](docs/evidencias/dashboard_visao_geral.png)
+
+![Página 1: gasto por partido e gasto médio por deputado por UF](docs/evidencias/dashboard_partidos_uf.png)
+
+### Página 2 · Fornecedores e deputados
+
+*Quem recebe e quem gasta em cada tipo de despesa?* Base: `gold.gasto_detalhado`,
+`gold.fornecedores_por_tipo` (nomes) e `gold.ranking_deputados` (posição no ano).
+
+**Filtros:** Tipo de despesa (um por vez; começa em Divulgação), UF, Partido e Deputado, valendo para
+as duas tabelas. A soma das duas tabelas é sempre igual.
+
+| Widget | O que mostra |
+|---|---|
+| Fornecedores pagos pelos deputados da seleção | uma linha por fornecedor × deputado, com CNPJ/CPF, lançamentos e valor, do maior para o menor |
+| Ranking de deputados no tipo selecionado | "# no tipo" (posição nacional dentro do tipo), valor no tipo e "Posição no ano" (no gasto total, todos os tipos) |
+
+**Exemplos:** escolha *Locação de veículos*, PE e PL para ver quais locadoras atendem esses deputados;
+escolha um deputado para listar todos os fornecedores dele no tipo.
+
+![Página 2: fornecedores e ranking, filtrados por tipo, UF, partido e deputado](docs/evidencias/dashboard_fornecedores_deputados.png)
+
+### Página 3 · Pontos de atenção
+
+*Onde o gasto foge do padrão?* São **padrões, não irregularidades**. Base: `gold.divulgacao_mensal`,
+`gold.divulgacao_valores`, `gold.concentracao_fornecedor` e `gold.combustivel_dia_semana`.
+
+**Filtros:** UF, Partido e Deputado. Os indicadores e os gráficos seguem a seleção; as frases "Brasil:"
+e os 3 blocos de números descrevem o país todo.
+
+| Widget | O que mostra |
+|---|---|
+| % da divulgação em valores redondos | parte do valor em múltiplos exatos de R$ 1.000 (Brasil: 58%) |
+| Gasto no maior fornecedor | média, entre os deputados da seleção, da % do gasto anual que vai para um só fornecedor (Brasil: 30%) |
+| Notas de combustível de sábado ou domingo | % das notas emitidas no fim de semana (Brasil: 19%) |
+| Divulgação de dezembro vs. média jan–nov | diferença em reais; negativo = abaixo da média (Brasil: +R$ 2,7 mi) |
+| Notas redondas por faixa de valor | quantas notas de divulgação em múltiplos de R$ 1.000, de R$ 1 mil a R$ 50 mil ou mais |
+| Deputados pela % no maior fornecedor | deputados por faixa de 10 pontos; 30% ou mais em laranja |
+| Combustível por dia da semana | notas por dia de emissão; sábado e domingo em laranja |
+| Divulgação por mês | valor por mês; dezembro, mês de recesso, em laranja |
+| 3 blocos de números | R$ 1,0 mi glosados, R$ 8,1 mi de escritório pagos a pessoas físicas, R$ 3,3 mi para Meta e Google |
+| Dependência do maior fornecedor | deputados com R$ 100 mil ou mais no ano, do mais concentrado para o menos |
+
+**Exemplos:** escolha um deputado e compare os indicadores dele com as frases "Brasil:"; filtre um
+partido para ver se a divulgação dele também sobe em dezembro.
+
+![Página 3: pontos de atenção, sem filtros](docs/evidencias/dashboard_pontos_atencao.png)
+
+![Página 3: filtrada por uma deputada; indicadores e gráficos seguem a seleção](docs/evidencias/dashboard_pontos_atencao_deputado.png)
 ---
 
 ## A fonte: API REST paginada
@@ -474,15 +538,7 @@ ruff check . && ruff format --check . && pytest
   métricas dos MERGEs, histórico das tabelas, `dq_resultados` e totais Gold × Silver.
 - [`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json): definição do
   painel AI/BI, publicada pelo bundle (`resources/cota_parlamentar.dashboard.yml`).
-- Painel publicado: partidos e gasto médio por UF, e a página de fornecedores e deputados com filtros aplicados:
-
-![Painel: partidos e gasto médio por deputado por UF](docs/evidencias/dashboard_partidos_uf.png)
-
-![Painel: fornecedores e deputados, filtrado por Combustíveis, PE, PL e um deputado](docs/evidencias/dashboard_fornecedores_deputados.png)
-
-![Painel: pontos de atenção, sem filtros](docs/evidencias/dashboard_pontos_atencao.png)
-
-![Painel: pontos de atenção filtrado por uma deputada: os números e gráficos seguem a seleção](docs/evidencias/dashboard_pontos_atencao_deputado.png)
+- Prints do painel: em [Painel no Databricks](#painel-no-databricks), um por página.
 
 - Replay do Job com a API como fonte (run `467518396127990`), as 4 tasks verdes:
 
