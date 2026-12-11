@@ -1249,7 +1249,7 @@
             "name": "fonte_2",
             "multilineTextboxSpec": {
               "lines": [
-                "O tipo filtra as duas tabelas; UF e partido filtram os deputados"
+                "O tipo filtra as duas tabelas; UF e partido filtram só os deputados (fornecedores = Brasil todo)"
               ]
             }
           },
@@ -1489,9 +1489,9 @@
                 ]
               },
               "frame": {
-                "title": "Top 10 fornecedores do tipo selecionado",
+                "title": "Top 10 fornecedores do tipo no Brasil todo",
                 "showTitle": true,
-                "description": "Ranking por valor líquido dentro do tipo; % do tipo = participação no total do tipo",
+                "description": "Só o tipo filtra esta tabela: valores e lançamentos somam todos os deputados do país, de qualquer UF e partido. % do tipo = participação no total nacional do tipo",
                 "showDescription": true
               }
             }
