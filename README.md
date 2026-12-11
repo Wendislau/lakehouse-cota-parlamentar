@@ -161,6 +161,7 @@ Catálogo **`camara`**:
 | 🥇 Gold | `camara.gold.gasto_partido_uf_mes` | Delta | gasto por partido, UF e mês | 2.626 |
 | 🥇 Gold | `camara.gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.547 |
 | 🥇 Gold | `camara.gold.ranking_deputados` | Delta | ranking anual de deputados e lideranças | 574 |
+| 🥇 Gold | `camara.gold.gasto_detalhado` | Delta | base do painel: mês × partido × UF × tipo × deputado × fornecedor | 123.870 |
 
 Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
 
@@ -276,6 +277,7 @@ partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`
 | Σ `gasto_partido_uf_mes` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 | Σ `fornecedores_por_tipo` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 | Σ `ranking_deputados` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+| Σ `gasto_detalhado` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 
 As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
 As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).

@@ -79,7 +79,7 @@ flowchart LR
 | `extract` | `src/01_extract.py` | `https://www.camara.leg.br/cotas/Ano-{ano}.json.zip` | volume `camara.bronze.landing`, JSON Lines por mês |
 | `bronze` | `src/02_bronze.py` | landing do ano | `camara.bronze.cota_raw` (Auto Loader, `availableNow`) |
 | `silver` | `src/03_silver.py` | bronze do ano | `camara.silver.despesas` (DQ + MERGE) e `camara.silver.dq_resultados` |
-| `gold` | `src/04_gold.sql` | silver do ano | `camara.gold.gasto_partido_uf_mes`, `fornecedores_por_tipo`, `ranking_deputados` |
+| `gold` | `src/04_gold.sql` | silver do ano | `camara.gold.gasto_partido_uf_mes`, `fornecedores_por_tipo`, `ranking_deputados`, `gasto_detalhado` (base do painel) |
 
 As decisões de modelagem (grão, chave, versão, escopo e regras de qualidade) estão no
 [README](../README.md#decisões).
