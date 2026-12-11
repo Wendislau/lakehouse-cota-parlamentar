@@ -47,8 +47,24 @@ indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tip
 | Acesso | público, sem chave de API |
 | Volume (2025) | 209.097 registros · 31 campos · zip de 8,8 MB |
 
-O repositório **não contém nenhuma credencial**. A autenticação no Databricks fica no perfil
-local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/`) está no `.gitignore`.
+O repositório **não contém nenhuma credencial**. A fonte não exige chave de API, então nenhum
+segredo foi necessário. Se exigisse, a chave ficaria num secret scope do Databricks e seria lida
+com `dbutils.secrets.get`, nunca no notebook nem no repositório. A autenticação no Databricks fica
+no perfil local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/`) está no `.gitignore`.
+
+**Por que o arquivo anual e não o endpoint paginado.** O mesmo portal oferece a API REST
+`/api/v2/deputados/{id}/despesas?ano={ano}`. Testada em 11/12/2026:
+
+- **Limite de 100 itens por página:** pedindo `itens=1000`, a resposta traz 100 itens e os links
+  `next` e `last` (cabeçalho `X-Total-Count` com o total).
+- **Consulta por deputado:** é preciso listar os deputados (513 em exercício, mais os suplentes que
+  passaram pelo mandato) e paginar cada um. As lideranças partidárias, que também lançam despesas,
+  não são deputados nessa rota.
+- **Mais de 2.000 requisições** para os 209.097 lançamentos de 2025, contra **1 download de 8,8 MB**
+  do arquivo anual, que é a publicação oficial do mesmo portal, em JSON e sem chave.
+
+O arquivo anual traz o ano inteiro, lideranças incluídas, numa só requisição. A Landing guarda cada
+versão pelo hash do conteúdo, então uma nova publicação do arquivo é detectada sem paginar nada.
 
 ## Arquitetura
 
@@ -168,6 +184,9 @@ Catálogo **`camara`**:
 Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
 
 ## Decisões
+
+**Fonte: arquivo anual em vez da API paginada.** Uma requisição de 8,8 MB em vez de mais de 2.000
+páginas de 100 itens, deputado por deputado. Detalhes e testes em [A fonte](#a-fonte).
 
 **Grão da Silver.** Uma linha corresponde a um lançamento de despesa: um documento (ou parcela
 de documento) de um deputado, como a Câmara publica. Estornos são lançamentos próprios.
