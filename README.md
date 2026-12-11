@@ -349,9 +349,11 @@ Duas camadas de verificação:
 | GitHub Actions | `gitleaks`: varredura de segredos em todo o histórico do Git | idem |
 | Databricks Job | data quality R1–R4 e as conferências entre camadas (`assert`) | a cada execução do Job |
 
-Primeira execução no GitHub: run [`48890985987`](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/runs/48890985987),
-os 3 jobs verdes (44 testes, lint limpo, nenhum segredo no histórico). O GitHub só passou a reconhecer
-o workflow depois que ele chegou à branch padrão (`main`).
+O workflow também pode ser disparado à mão (aba *Actions* → *CI* → *Run workflow*). Execuções no GitHub,
+com os 3 jobs verdes (44 testes, lint limpo, nenhum segredo no histórico):
+[`48890985987`](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/runs/48890985987) na `main` e
+[`48891243271`](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/runs/48891243271) na `develop`.
+O GitHub só passou a reconhecer o workflow depois que ele chegou à branch padrão (`main`).
 
 A lógica pura fica em [`src/cota_lib.py`](src/cota_lib.py): paginação seguindo `next`, legislaturas
 do ano, ordenação e hash da landing, sinal do `valorLiquido`, campos da chave, valores redondos,
