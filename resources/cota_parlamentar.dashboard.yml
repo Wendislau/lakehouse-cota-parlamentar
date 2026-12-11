@@ -1,0 +1,10 @@
+# Painel AI/BI (Lakeview) sobre as tabelas Gold: responde à pergunta de negócio do projeto
+resources:
+  dashboards:
+    painel_cota_parlamentar:
+      display_name: "Raio-X da Cota Parlamentar · Painel"
+      file_path: ../dashboards/cota_parlamentar.lvdash.json
+      warehouse_id: ${var.warehouse_dashboard}
+      dataset_catalog: camara
+      dataset_schema: gold
+      embed_credentials: false

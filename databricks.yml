@@ -6,6 +6,17 @@ bundle:
 include:
   - resources/*.yml
 
+variables:
+  warehouse_dashboard:
+    description: SQL Warehouse usado pelo painel AI/BI
+    lookup:
+      warehouse: Serverless Starter Warehouse
+
+# O JSON do painel é lido pelo recurso dashboard; não precisa ir como arquivo do workspace
+sync:
+  exclude:
+    - dashboards/*.lvdash.json
+
 targets:
   dev:
     default: true
