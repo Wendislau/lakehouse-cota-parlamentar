@@ -11,6 +11,7 @@
 -- MAGIC | `camara.gold.gasto_partido_uf_mes` | quanto cada partido e cada UF gasta, mês a mês |
 -- MAGIC | `camara.gold.fornecedores_por_tipo` | quem recebe em cada tipo de despesa (ranking completo) |
 -- MAGIC | `camara.gold.ranking_deputados` | quais deputados mais usam a cota no ano |
+-- MAGIC | `camara.gold.gasto_detalhado` | base do painel: todas as dimensões juntas, para os filtros |
 -- MAGIC
 -- MAGIC ## Escopo
 -- MAGIC - Entram **todas as linhas da Silver** do ano.
@@ -142,6 +143,45 @@ COMMENT ON COLUMN camara.gold.ranking_deputados.ranking IS 'Posição por valor 
 -- COMMAND ----------
 
 -- MAGIC %md
+-- MAGIC ## Gasto detalhado (base do painel)
+-- MAGIC Agregação por mês, partido, UF, tipo, deputado e fornecedor. É a base do painel AI/BI:
+-- MAGIC como guarda todas as dimensões, os filtros do painel (UF, partido, tipo, mês) valem para todos
+-- MAGIC os gráficos e indicadores.
+
+-- COMMAND ----------
+
+CREATE OR REPLACE TABLE camara.gold.gasto_detalhado
+COMMENT 'Gold: gasto por mês, partido, UF, tipo de despesa, deputado e fornecedor. Base do painel AI/BI.'
+AS
+SELECT
+  ano,
+  mes,
+  coalesce(sigla_partido, 'SEM PARTIDO')    AS sigla_partido,
+  coalesce(sigla_uf, 'SEM UF')              AS sigla_uf,
+  tipo_despesa,
+  id_deputado,
+  max(nome_parlamentar)                     AS nome_parlamentar,
+  cnpj_cpf_fornecedor,
+  count(*)                                  AS qtd_lancamentos,
+  CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total
+FROM camara.silver.despesas
+WHERE ano = CAST(:ano AS INT)
+GROUP BY ano, mes, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF'), tipo_despesa, id_deputado, cnpj_cpf_fornecedor;
+
+COMMENT ON COLUMN camara.gold.gasto_detalhado.ano IS 'Ano de competência';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.mes IS 'Mês de competência';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.sigla_partido IS 'Partido do deputado no mês (SEM PARTIDO para lideranças)';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.sigla_uf IS 'UF do deputado (NA para lideranças)';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.tipo_despesa IS 'Tipo de despesa (subcota)';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.id_deputado IS 'Identificador do deputado na Câmara';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.nome_parlamentar IS 'Nome parlamentar';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.cnpj_cpf_fornecedor IS 'CNPJ ou CPF do fornecedor, somente números';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.qtd_lancamentos IS 'Quantidade de lançamentos (inclui estornos)';
+COMMENT ON COLUMN camara.gold.gasto_detalhado.valor_liquido_total IS 'Soma do valor líquido, em R$ (estornos abatem)';
+
+-- COMMAND ----------
+
+-- MAGIC %md
 -- MAGIC ## Linhas sem partido ou sem UF
 
 -- COMMAND ----------
@@ -164,13 +204,15 @@ CREATE OR REPLACE TEMPORARY VIEW conferencia_gold AS
 WITH s  AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM camara.silver.despesas WHERE ano = CAST(:ano AS INT)),
      g1 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM camara.gold.gasto_partido_uf_mes WHERE ano = CAST(:ano AS INT)),
      g2 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM camara.gold.fornecedores_por_tipo WHERE ano = CAST(:ano AS INT)),
-     g3 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM camara.gold.ranking_deputados WHERE ano = CAST(:ano AS INT))
+     g3 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM camara.gold.ranking_deputados WHERE ano = CAST(:ano AS INT)),
+     g4 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM camara.gold.gasto_detalhado WHERE ano = CAST(:ano AS INT))
 SELECT
   s.valor  AS silver_valor,         s.qtd  AS silver_qtd,
   g1.valor AS partido_uf_mes_valor, g1.qtd AS partido_uf_mes_qtd,
   g2.valor AS fornecedores_valor,   g2.qtd AS fornecedores_qtd,
-  g3.valor AS deputados_valor,      g3.qtd AS deputados_qtd
-FROM s, g1, g2, g3;
+  g3.valor AS deputados_valor,      g3.qtd AS deputados_qtd,
+  g4.valor AS detalhado_valor,      g4.qtd AS detalhado_qtd
+FROM s, g1, g2, g3, g4;
 
 -- COMMAND ----------
 
@@ -181,5 +223,6 @@ SELECT * FROM conferencia_gold;
 SELECT
   assert_true(partido_uf_mes_valor = silver_valor AND partido_uf_mes_qtd = silver_qtd, 'gasto_partido_uf_mes diverge da Silver') AS ok_partido_uf_mes,
   assert_true(fornecedores_valor   = silver_valor AND fornecedores_qtd   = silver_qtd, 'fornecedores_por_tipo diverge da Silver') AS ok_fornecedores,
-  assert_true(deputados_valor      = silver_valor AND deputados_qtd      = silver_qtd, 'ranking_deputados diverge da Silver')    AS ok_deputados
+  assert_true(deputados_valor      = silver_valor AND deputados_qtd      = silver_qtd, 'ranking_deputados diverge da Silver')    AS ok_deputados,
+  assert_true(detalhado_valor      = silver_valor AND detalhado_qtd      = silver_qtd, 'gasto_detalhado diverge da Silver')      AS ok_detalhado
 FROM conferencia_gold;

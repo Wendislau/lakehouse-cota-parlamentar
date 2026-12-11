@@ -7,15 +7,34 @@
 ![Python](https://img.shields.io/badge/Python-PySpark-3776AB?logo=python&logoColor=white)
 ![SQL](https://img.shields.io/badge/SQL-Databricks%20SQL-4479A1?logo=databricks&logoColor=white)
 
----
-
-## A pergunta
-
 > **Como os deputados usam a cota parlamentar: em que tipos de despesa, com quais fornecedores
 > e como isso varia por partido e por UF ao longo do ano?**
 
+[Painel](#painel-no-databricks) · [Arquitetura](#arquitetura) · [Decisões](#decisões) · [Conferências](#conferências) · [Execuções](#execuções-no-databricks) · [Como rodar](#como-rodar) · [Evidências](#evidências)
+
+## O que os dados mostram (2025)
+
 A Cota para o Exercício da Atividade Parlamentar (CEAP) reembolsa despesas como passagens,
-divulgação, combustível e escritório. Em 2025 foram **R$ 240,4 milhões em 209.097 lançamentos**.
+divulgação, combustível e escritório. O valor máximo mensal depende da UF do deputado.
+
+- **R$ 240,4 milhões em 209.097 lançamentos**, de 562 deputados e 12 lideranças partidárias.
+- **Divulgação da atividade parlamentar é 42% de tudo:** R$ 102,1 mi. É mais que o dobro do segundo
+  colocado, locação de veículos (R$ 41,9 mi).
+- **Três companhias aéreas concentram as passagens:** TAM, GOL e Azul somam R$ 27,1 mi
+  (R$ 16,4 + 6,1 + 4,7 mi).
+- **Os 5 maiores gastos individuais são da Região Norte** (RR, AC e RO), em torno de R$ 600 mil cada.
+  A cota é maior nesses estados, porque o teto inclui o custo das passagens até Brasília.
+
+## Painel no Databricks
+
+![Painel AI/BI da cota parlamentar: indicadores, gasto por tipo, por mês, por partido e por UF](docs/evidencias/dashboard_visao_geral.png)
+
+*Painel AI/BI "Raio-X da Cota Parlamentar · Painel", versionado no bundle
+([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)) e publicado
+sobre as tabelas Gold. Filtros de UF, partido, tipo de despesa e mês valem para todos os
+indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados.*
+
+---
 
 ## A fonte
 
@@ -109,9 +128,12 @@ Tudo roda em **um Job do Databricks** (compute serverless), definido como códig
 
 ```
 lakehouse-cota-parlamentar/
-├── databricks.yml                    # bundle: nome, target dev (mode development)
+├── databricks.yml                    # bundle: nome, target dev (mode development), warehouse do painel
 ├── resources/
-│   └── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetro ano, tags, schedule pausado
+│   ├── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetro ano, tags, schedule pausado
+│   └── cota_parlamentar.dashboard.yml # painel AI/BI publicado pelo bundle
+├── dashboards/
+│   └── cota_parlamentar.lvdash.json  # definição do painel (datasets e widgets)
 ├── src/
 │   ├── 01_extract.py                 # fonte → landing (JSON Lines por mês, versionado por hash) + conferência
 │   ├── 02_bronze.py                  # Auto Loader → camara.bronze.cota_raw
@@ -121,6 +143,7 @@ lakehouse-cota-parlamentar/
     ├── arquitetura.md                # diagrama da arquitetura
     └── evidencias/
         ├── conferencias.md           # saídas reais das conferências
+        ├── dashboard_visao_geral.png # print do painel
         └── job_run_verde.png         # print do run completo
 ```
 
@@ -138,6 +161,7 @@ Catálogo **`camara`**:
 | 🥇 Gold | `camara.gold.gasto_partido_uf_mes` | Delta | gasto por partido, UF e mês | 2.626 |
 | 🥇 Gold | `camara.gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.547 |
 | 🥇 Gold | `camara.gold.ranking_deputados` | Delta | ranking anual de deputados e lideranças | 574 |
+| 🥇 Gold | `camara.gold.gasto_detalhado` | Delta | base do painel: mês × partido × UF × tipo × deputado × fornecedor | 123.870 |
 
 Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
 
@@ -253,22 +277,37 @@ partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`
 | Σ `gasto_partido_uf_mes` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 | Σ `fornecedores_por_tipo` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 | Σ `ranking_deputados` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+| Σ `gasto_detalhado` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
 
 As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
 As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
 
-## Resultados (2025)
+## Execuções no Databricks
 
-- **Divulgação é o maior gasto:** R$ 102,1 mi, 42% do total. Depois vêm locação de veículos
-  (R$ 41,9 mi), manutenção de escritório (R$ 33,5 mi), passagens aéreas (R$ 27,1 mi) e
-  combustíveis (R$ 22,5 mi).
-- **Passagens concentradas em três companhias:** TAM (R$ 16,4 mi), GOL (R$ 6,1 mi) e Azul (R$ 4,7 mi).
-  O maior fornecedor de divulgação é o Facebook (R$ 3,3 mi).
-- **Por partido:** PL (R$ 44,6 mi), PT (R$ 31,6 mi), União (R$ 26,1 mi), PP (R$ 22,3 mi) e PSD (R$ 22,3 mi).
-  Os maiores grupos partido × UF × mês são do PL em SP e MG.
-- **Por UF:** SP (R$ 29,4 mi), MG (R$ 24,1 mi), RJ (R$ 19,2 mi), BA (R$ 18,3 mi) e RS (R$ 15,2 mi).
-- **Ranking individual liderado pelo Norte:** os 5 maiores gastos são de deputados de RR, AC e RO,
-  em torno de R$ 600 mil cada. A cota é maior nesses estados por causa da distância até Brasília.
+Execuções do Job `Raio-X da Cota Parlamentar · Lakehouse` em 11/12/2026, com os números do
+histórico Delta (`DESCRIBE HISTORY`) e dos outputs das tasks:
+
+| Evidência | Carga original<br>`444896971859200` → `436527533939390` → `806598015595782` | Run verde<br>`806330766534840` | Replay<br>`819240013381159` | Replay<br>`79198660256782` |
+|---|---:|---:|---:|---:|
+| Tasks com sucesso | 1/1 → 2/2 → 3/3 | 4/4 | 4/4 | 4/4 |
+| Arquivos novos na landing | 12 | 0¹ | 0 | 0 |
+| Linhas novas na Bronze | 209.097 | 0 | 0 | 0 |
+| Silver: linhas inseridas | 209.097 | 0 | 0 | 0 |
+| Silver: linhas atualizadas | 0 | 0 | 0 | 0 |
+| Conferência Gold = Silver | n/a² | ✔ | ✔ | ✔ |
+
+¹ Antes da landing versionada, o extract regravava os 12 arquivos no mesmo caminho; o Auto Loader
+ignorou a regravação e a Bronze recebeu 0 linhas. Com a versão por hash, os replays gravam 0 arquivos.
+² A Gold ainda não existia na carga original. A soma bate com R$ 240.353.645,33 e 209.097
+lançamentos em todas as execuções com a task `gold`.
+
+Entre a carga original e o run verde, as execuções de desenvolvimento registraram dois `UPDATE`s
+esperados no MERGE: 209.097 linhas quando as flags de DQ foram preenchidas, e 834 linhas quando o
+auxílio-moradia virou exceção da R2. Nas demais execuções, o MERGE mexeu em 0 linhas. Os dois runs
+vermelhos (`954582213991494` e `473276768617337`) foram falhas da task `gold` durante o
+desenvolvimento: comentários de coluna não são aceitos no `CREATE TABLE AS SELECT`. A correção veio
+logo em seguida. O histórico completo está em
+[`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
 
 ## Como rodar
 
@@ -305,6 +344,24 @@ O primeiro notebook cria o catálogo `camara`, os schemas `bronze`, `silver` e `
 
 - [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md): saídas reais das contagens,
   métricas dos MERGEs, histórico das tabelas, `dq_resultados` e totais Gold × Silver.
+- [`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json): definição do
+  painel AI/BI, publicada pelo bundle (`resources/cota_parlamentar.dashboard.yml`).
+- Painel publicado: partidos e gasto médio por UF, e a página de fornecedores e deputados com filtros aplicados:
+
+![Painel: partidos e gasto médio por deputado por UF](docs/evidencias/dashboard_partidos_uf.png)
+
+![Painel: fornecedores e deputados, filtrado por Combustíveis e PE](docs/evidencias/dashboard_fornecedores_deputados.png)
+
 - Run completo do Job, com as 4 tasks verdes:
 
 ![Run do Job verde](docs/evidencias/job_run_verde.png)
+
+## Próximos passos
+
+- **Catálogo como variável do bundle** e parâmetro do Job, em vez do `camara` fixo nos notebooks,
+  para rodar em outro workspace sem editar código.
+- **Testes unitários e CI**: extrair a lógica pura (hash da landing, montagem da chave, regras de DQ)
+  para um módulo Python e rodar `ruff` e `pytest` no GitHub Actions a cada push.
+- **Specs com critérios de aceite** por camada, ligando cada critério a um teste ou a uma execução.
+- **Reprodução sem Databricks**: exportar as Golds para CSV e versionar um script que refaça os KPIs localmente.
+- **Mais anos**: rodar o Job com `ano=2023` e `ano=2024` para comparar a evolução entre legislaturas.
