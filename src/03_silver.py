@@ -139,16 +139,89 @@ print(f"Descartadas (chave repetida no lote, mantido o maior ingest_at): {descar
 # COMMAND ----------
 
 # MAGIC %md
-# MAGIC ## Flags de qualidade
-# MAGIC As regras de data quality entram na etapa 4. As colunas já fazem parte do contrato.
+# MAGIC ## Data quality (antes do MERGE)
+# MAGIC
+# MAGIC | Regra | Verificação | Ação |
+# MAGIC |---|---|---|
+# MAGIC | **R1** | `chave_despesa` não nula e única no lote | **Falha o Job** (é o contrato da tabela) |
+# MAGIC | **R2** | `data_emissao` não futura e com ano em `[ano-1, ano]`; nula só em TELEFONIA | marca `dq_data_suspeita` |
+# MAGIC | **R3** | `valor_liquido` entre -50.000 e 200.000 | marca `dq_valor_atipico` |
+# MAGIC | **R4** | `cnpj_cpf_fornecedor` com 11 ou 14 dígitos, quando preenchido | marca `dq_documento_invalido` |
+# MAGIC
+# MAGIC As linhas marcadas **não são descartadas**: continuam na Silver e podem ser filtradas na Gold.
+# MAGIC O resultado de cada execução fica em `camara.silver.dq_resultados`.
+# MAGIC
+# MAGIC **Faixa da R3.** Distribuição de `valor_liquido` em 2025: mín. -61.932,80 · p0,1% -3.447 ·
+# MAGIC p1% -1.766 · mediana 252,87 · p99% 14.555 · p99,9% 33.300 · máx. 140.000. Os maiores valores
+# MAGIC positivos são todos de *Divulgação da atividade parlamentar*, subcota que de fato concentra
+# MAGIC contratos grandes. Por isso o teto de 200.000 foi mantido. No lado negativo, os estornos
+# MAGIC costumam ser pequenos, e o piso de -50.000 isola o único estorno muito acima do padrão.
 
 # COMMAND ----------
 
+# R1: contrato da chave
+r1_nulas = dedup.where(F.col("chave_despesa").isNull()).count()
+r1_repetidas = dedup.groupBy("chave_despesa").count().where("count > 1").count()
+r1_violacoes = r1_nulas + r1_repetidas
+
+VALOR_MIN, VALOR_MAX = -50000, 200000
+
 origem = (
-    dedup.withColumn("dq_data_suspeita", F.lit(None).cast("boolean"))
-    .withColumn("dq_valor_atipico", F.lit(None).cast("boolean"))
-    .withColumn("dq_documento_invalido", F.lit(None).cast("boolean"))
+    dedup
+    .withColumn(
+        "dq_data_suspeita",
+        F.when(F.col("data_emissao").isNull(), F.coalesce(F.col("tipo_despesa") != "TELEFONIA", F.lit(True)))
+        .otherwise((F.col("data_emissao") > F.current_timestamp()) | ~F.year("data_emissao").between(ano - 1, ano)),
+    )
+    .withColumn(
+        "dq_valor_atipico",
+        F.coalesce(~F.col("valor_liquido").between(VALOR_MIN, VALOR_MAX), F.lit(True)),
+    )
+    .withColumn(
+        "dq_documento_invalido",
+        F.when(F.col("cnpj_cpf_fornecedor").isNull(), F.lit(False))
+        .otherwise(~F.length("cnpj_cpf_fornecedor").isin(11, 14)),
+    )
+).cache()
+
+contagens = origem.agg(
+    F.sum(F.col("dq_data_suspeita").cast("int")).alias("r2"),
+    F.sum(F.col("dq_valor_atipico").cast("int")).alias("r3"),
+    F.sum(F.col("dq_documento_invalido").cast("int")).alias("r4"),
+).first()
+
+resultados_dq = [
+    ("R1 chave_despesa nula ou repetida no lote", r1_violacoes, "falha o Job"),
+    ("R2 data_emissao futura, fora de [ano-1, ano] ou nula fora de TELEFONIA", int(contagens.r2 or 0), "marca dq_data_suspeita"),
+    (f"R3 valor_liquido fora de [{VALOR_MIN}, {VALOR_MAX}]", int(contagens.r3 or 0), "marca dq_valor_atipico"),
+    ("R4 cnpj_cpf_fornecedor sem 11 ou 14 dígitos", int(contagens.r4 or 0), "marca dq_documento_invalido"),
+]
+
+df_dq = spark.createDataFrame(resultados_dq, "regra STRING, violacoes BIGINT, acao STRING")
+display(df_dq)
+for regra, violacoes, acao in resultados_dq:
+    print(f"{regra:75} {violacoes:>8,}  {acao}")
+
+# COMMAND ----------
+
+spark.sql("""
+CREATE TABLE IF NOT EXISTS camara.silver.dq_resultados (
+  ano INT COMMENT 'Ano processado',
+  regra STRING COMMENT 'Regra de data quality avaliada',
+  violacoes BIGINT COMMENT 'Quantidade de linhas que violaram a regra no lote',
+  acao STRING COMMENT 'Ação tomada para as linhas violadas',
+  executado_em TIMESTAMP COMMENT 'Momento da execução da verificação'
 )
+COMMENT 'Evidência das regras de data quality da Silver de despesas: uma linha por regra a cada execução.'
+""")
+(
+    df_dq.select(F.lit(ano).alias("ano"), "regra", "violacoes", "acao", F.current_timestamp().alias("executado_em"))
+    .write.mode("append").saveAsTable("camara.silver.dq_resultados")
+)
+
+if r1_violacoes:
+    raise Exception(f"R1 violada: {r1_nulas} chaves nulas e {r1_repetidas} chaves repetidas no lote. MERGE cancelado.")
+print("R1 OK: chave_despesa não nula e única no lote")
 
 # COMMAND ----------
 
