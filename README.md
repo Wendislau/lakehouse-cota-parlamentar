@@ -2,7 +2,6 @@
 
 **Lakehouse no Databricks com a API REST de Dados Abertos da Câmara dos Deputados: da API paginada aos KPIs, com contrato, qualidade e conferência em cada camada.**
 
-[![CI](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/workflows/ci.yml)
 ![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
 ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Unity%20Catalog-00ADD4?logo=delta&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-PySpark-3776AB?logo=python&logoColor=white)
@@ -344,10 +343,16 @@ Duas camadas de verificação:
 
 | Onde | O que roda | Quando |
 |---|---|---|
-| GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) | `ruff check` e `ruff format --check` (lint e formatação) | a cada push e PR em `develop` e `main` |
-| GitHub Actions | `pytest`: testes da lógica pura, sem rede e sem Spark ([`tests/`](tests/test_cota_lib.py)) | idem |
-| GitHub Actions | `gitleaks`: varredura de segredos em todo o histórico do Git | idem |
+| Local e [`ci.yml`](.github/workflows/ci.yml) | `ruff check` e `ruff format --check` (lint e formatação) | antes de cada push |
+| Local e `ci.yml` | `pytest`: 44 testes da lógica pura, sem rede e sem Spark ([`tests/`](tests/test_cota_lib.py)) | idem |
+| `ci.yml` | `gitleaks`: varredura de segredos em todo o histórico do Git | a cada push e PR, no GitHub |
 | Databricks Job | data quality R1–R4 e as conferências entre camadas (`assert`) | a cada execução do Job |
+
+O workflow [`ci.yml`](.github/workflows/ci.yml) está configurado para rodar os três (ruff, pytest e
+gitleaks) a cada push e PR em `develop` e `main`. Até a entrega, o GitHub Actions deste repositório
+ainda não havia executado o workflow (bloqueio do lado do GitHub, com Actions habilitado e sem
+restrição de conta); ele passa a rodar sozinho quando isso for resolvido. Enquanto isso, ruff e pytest
+rodam localmente: 44 testes passando e lint limpo.
 
 A lógica pura fica em [`src/cota_lib.py`](src/cota_lib.py): paginação seguindo `next`, legislaturas
 do ano, ordenação e hash da landing, sinal do `valorLiquido`, campos da chave, valores redondos,
