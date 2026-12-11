@@ -234,7 +234,10 @@
       "displayName": "Lançamentos de divulgação em valores redondos, por valor exato",
       "queryLines": [
         "SELECT\n",
-        "  concat('R$ ', translate(format_number(valor_lancamento, 0), ',', '.')) AS valor_rotulo,\n",
+        "  CASE WHEN valor_lancamento < 5000 THEN 'R$ 1–4 mil' WHEN valor_lancamento < 10000 THEN 'R$ 5–9 mil'\n",
+        "       WHEN valor_lancamento < 20000 THEN 'R$ 10–19 mil' WHEN valor_lancamento < 50000 THEN 'R$ 20–49 mil'\n",
+        "       ELSE 'R$ 50 mil ou mais' END AS faixa_valor,\n",
+        "  'Faixa' AS cor_faixa_valor,\n",
         "  sigla_uf AS uf,\n",
         "  sigla_partido AS partido,\n",
         "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
@@ -2370,9 +2373,9 @@
                 }
               },
               "frame": {
-                "title": "Divulgação de dezembro acima da média jan–nov",
+                "title": "Divulgação de dezembro vs. média jan–nov",
                 "showTitle": true,
-                "description": "Brasil: R$ 2,7 mi a mais (R$ 11,0 mi contra R$ 8,3 mi)",
+                "description": "Diferença; negativo = abaixo da média. Brasil: +R$ 2,7 mi (R$ 11,0 mi contra R$ 8,3 mi)",
                 "showDescription": true
               }
             }
@@ -2395,8 +2398,12 @@
                   "disaggregated": false,
                   "fields": [
                     {
-                      "name": "valor_rotulo",
-                      "expression": "`valor_rotulo`"
+                      "name": "faixa_valor",
+                      "expression": "`faixa_valor`"
+                    },
+                    {
+                      "name": "cor_faixa_valor",
+                      "expression": "`cor_faixa_valor`"
                     },
                     {
                       "name": "contagem",
@@ -2411,6 +2418,25 @@
               "widgetType": "bar",
               "encodings": {
                 "x": {
+                  "fieldName": "faixa_valor",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "R$ 1–4 mil",
+                        "R$ 5–9 mil",
+                        "R$ 10–19 mil",
+                        "R$ 20–49 mil",
+                        "R$ 50 mil ou mais"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
                   "fieldName": "contagem",
                   "scale": {
                     "type": "quantitative"
@@ -2427,16 +2453,19 @@
                     "hideTitle": true
                   }
                 },
-                "y": {
-                  "fieldName": "valor_rotulo",
+                "color": {
+                  "fieldName": "cor_faixa_valor",
                   "scale": {
                     "type": "categorical",
-                    "sort": {
-                      "by": "x-reversed"
-                    }
+                    "mappings": [
+                      {
+                        "value": "Faixa",
+                        "color": "#338ced"
+                      }
+                    ]
                   },
-                  "axis": {
-                    "hideTitle": true
+                  "legend": {
+                    "hide": true
                   }
                 },
                 "label": {
@@ -2444,15 +2473,10 @@
                 }
               },
               "frame": {
-                "title": "Valores redondos mais repetidos na divulgação",
+                "title": "Notas de divulgação em valores redondos, por faixa de valor",
                 "showTitle": true,
-                "description": "Notas por valor exato, do mais repetido ao menos, dentro da seleção. Brasil: R$ 1.000 lidera (1.449 notas); 45% das notas de divulgação são múltiplos de R$ 1.000",
+                "description": "Notas em múltiplos exatos de R$ 1.000, dentro da seleção. Brasil: 8.258 notas (45% da divulgação); a mais comum é de R$ 1.000 (1.449 notas)",
                 "showDescription": true
-              },
-              "mark": {
-                "colors": [
-                  "#338ced"
-                ]
               }
             }
           },
