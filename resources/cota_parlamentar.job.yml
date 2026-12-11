@@ -1,0 +1,62 @@
+# Job do pipeline completo: Landing -> Bronze -> Silver -> Gold
+# Roda em compute serverless. O parâmetro `ano` é repassado a todas as tasks.
+resources:
+  jobs:
+    cota_parlamentar:
+      name: "Raio-X da Cota Parlamentar · Lakehouse"
+      description: >-
+        Pipeline medalhão da Cota para o Exercício da Atividade Parlamentar (CEAP) da Câmara
+        dos Deputados: extração do arquivo anual para a landing, ingestão Bronze com Auto Loader,
+        Silver com data quality e MERGE idempotente, e KPIs na Gold com conferência Σ Gold = Σ Silver.
+
+      tags:
+        projeto: cota-parlamentar
+        camada: medalhao
+        fonte: camara-dados-abertos
+
+      parameters:
+        - name: ano
+          default: "2025"
+
+      # Agendável: diário às 06:00 (horário de Brasília), pausado para não rodar sozinho
+      schedule:
+        quartz_cron_expression: "0 0 6 * * ?"
+        timezone_id: America/Sao_Paulo
+        pause_status: PAUSED
+
+      max_concurrent_runs: 1
+
+      tasks:
+        - task_key: extract
+          description: "Baixa Ano-{ano}.json.zip da Câmara e grava JSON Lines por mês na landing"
+          notebook_task:
+            notebook_path: ../src/01_extract.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
+
+        - task_key: bronze
+          description: "Auto Loader (availableNow) da landing para camara.bronze.cota_raw"
+          depends_on:
+            - task_key: extract
+          notebook_task:
+            notebook_path: ../src/02_bronze.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
+
+        - task_key: silver
+          description: "Tipagem, regras de DQ e MERGE idempotente em camara.silver.despesas"
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ../src/03_silver.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
+
+        - task_key: gold
+          description: "KPIs por partido/UF/mês, fornecedores e deputados, com conferência contra a Silver"
+          depends_on:
+            - task_key: silver
+          notebook_task:
+            notebook_path: ../src/04_gold.sql
+            base_parameters:
+              ano: "{{job.parameters.ano}}"

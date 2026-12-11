@@ -1,2 +1,277 @@
-# lakehouse-cota-parlamentar
-Raio-X da Cota Parlamentar: Lakehouse no Databricks (Bronze, Silver, Gold) com dados abertos da Câmara dos Deputados.
+# Raio-X da Cota Parlamentar
+
+**Lakehouse no Databricks com os dados abertos da Câmara dos Deputados: da fonte oficial aos KPIs, com contrato, qualidade e conferência em cada camada.**
+
+![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
+![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Unity%20Catalog-00ADD4?logo=delta&logoColor=white)
+![Python](https://img.shields.io/badge/Python-PySpark-3776AB?logo=python&logoColor=white)
+![SQL](https://img.shields.io/badge/SQL-Databricks%20SQL-4479A1?logo=databricks&logoColor=white)
+
+---
+
+## A pergunta
+
+> **Como os deputados usam a cota parlamentar: em que tipos de despesa, com quais fornecedores
+> e como isso varia por partido e por UF ao longo do ano?**
+
+A Cota para o Exercício da Atividade Parlamentar (CEAP) reembolsa despesas como passagens,
+divulgação, combustível e escritório. Em 2025 foram **R$ 240,4 milhões em 209.097 lançamentos**.
+
+## A fonte
+
+| | |
+|---|---|
+| Publicador | Câmara dos Deputados, [Dados Abertos](https://dadosabertos.camara.leg.br/) |
+| Arquivo | `https://www.camara.leg.br/cotas/Ano-{ano}.json.zip`: um zip anual com `{"dados": [...]}` |
+| Acesso | público, sem chave de API |
+| Volume (2025) | 209.097 registros · 31 campos · zip de 8,8 MB |
+
+O repositório **não contém nenhuma credencial**. A autenticação no Databricks fica no perfil
+local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/`) está no `.gitignore`.
+
+## Arquitetura
+
+```mermaid
+flowchart LR
+    API["🏛️ Câmara dos Deputados<br/>Dados Abertos<br/><i>Ano-{ano}.json.zip</i>"]
+
+    subgraph ORQ["⚙️ Databricks Job · Asset Bundle · parâmetro ano"]
+        direction LR
+
+        subgraph LND["📥 Landing · volume"]
+            L1["cota/ano=2025/mes=01..12<br/>JSON Lines, conteúdo intacto"]
+            C1{{"✔ Fonte = Landing<br/>209.097 registros"}}
+        end
+
+        subgraph BRZ["🥉 Bronze · camara.bronze"]
+            B1["cota_raw<br/>Auto Loader + checkpoint<br/>+ ingest_at, source_file"]
+        end
+
+        subgraph SLV["🥈 Silver · camara.silver"]
+            S1["despesas<br/>contrato · tipos · COMMENT<br/>1 linha = 1 lançamento"]
+            DQ{{"🛡️ Data Quality<br/>chave única · data válida<br/>valor plausível · CNPJ/CPF"}}
+            MG{{"🔁 MERGE por chave + versão<br/>2ª execução = 0 linhas"}}
+        end
+
+        subgraph GLD["🥇 Gold · camara.gold"]
+            G1["gasto_partido_uf_mes"]
+            G2["fornecedores_por_tipo"]
+            C3{{"✔ Σ Gold = Σ Silver"}}
+        end
+    end
+
+    BI["📊 Pergunta de negócio<br/>Como os deputados usam a cota?"]
+
+    API -- "01_extract" --> L1
+    L1 --> C1
+    L1 -- "02_bronze" --> B1
+    B1 -- "03_silver" --> DQ
+    DQ --> MG
+    MG --> S1
+    S1 -- "04_gold" --> G1
+    S1 -- "04_gold" --> G2
+    G1 --> C3
+    G2 --> C3
+    C3 --> BI
+
+    GIT[("🐙 GitHub<br/>develop → PR → main")] -. "Git folder + bundle deploy" .-> ORQ
+
+    classDef src fill:#1f2937,stroke:#111827,color:#ffffff
+    classDef landing fill:#e0f2fe,stroke:#0284c7,color:#0c4a6e
+    classDef bronze fill:#f6e0c8,stroke:#b45309,color:#5b2d0a
+    classDef silver fill:#eef1f5,stroke:#64748b,color:#1e293b
+    classDef gold fill:#fef3c7,stroke:#d4a017,color:#713f12
+    classDef check fill:#dcfce7,stroke:#16a34a,color:#14532d
+    classDef biz fill:#ede9fe,stroke:#7c3aed,color:#3b0764
+    classDef git fill:#f3f4f6,stroke:#6b7280,color:#111827
+
+    class API src
+    class L1 landing
+    class B1 bronze
+    class S1,MG silver
+    class G1,G2 gold
+    class C1,C3,DQ check
+    class BI biz
+    class GIT git
+
+    style ORQ fill:#fafafa,stroke:#94a3b8,stroke-dasharray:5 5
+    style LND fill:#f0f9ff,stroke:#0284c7
+    style BRZ fill:#fdf4ec,stroke:#b45309
+    style SLV fill:#f8fafc,stroke:#64748b
+    style GLD fill:#fffbeb,stroke:#d4a017
+```
+
+Tudo roda em **um Job do Databricks** (compute serverless), definido como código num
+**Databricks Asset Bundle**. As 4 tasks são `extract → bronze → silver → gold`, e o parâmetro
+`ano` (padrão `2025`) é repassado a todas. O agendamento diário está configurado e **pausado**.
+
+## Estrutura do repositório
+
+```
+lakehouse-cota-parlamentar/
+├── databricks.yml                    # bundle: nome, target dev (mode development)
+├── resources/
+│   └── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetro ano, tags, schedule pausado
+├── src/
+│   ├── 01_extract.py                 # fonte → landing (JSON Lines por mês) + conferência
+│   ├── 02_bronze.py                  # Auto Loader → camara.bronze.cota_raw
+│   ├── 03_silver.py                  # tipagem, data quality, MERGE → camara.silver.despesas
+│   └── 04_gold.sql                   # KPIs + conferência Σ Gold = Σ Silver
+└── docs/
+    ├── arquitetura.md                # diagrama da arquitetura
+    └── evidencias/
+        ├── conferencias.md           # saídas reais das conferências
+        └── job_run_verde.png         # print do run completo
+```
+
+## Camadas e objetos no Unity Catalog
+
+Catálogo **`camara`**:
+
+| Camada | Objeto | Tipo | Conteúdo | Linhas (2025) |
+|---|---|---|---|---|
+| Landing | `camara.bronze.landing` → `cota/ano={ano}/mes={MM}/cota_{ano}_{MM}.json` | Volume | arquivo da Câmara em JSON Lines, intacto | 209.097 (12 arquivos) |
+| Landing | `camara.bronze.checkpoints` → `cota/ano={ano}` | Volume | checkpoint e schema do Auto Loader | n/a |
+| 🥉 Bronze | `camara.bronze.cota_raw` | Delta | registros crus (tudo string) + `ingest_at`, `source_file`, `_rescued_data` | 209.097 |
+| 🥈 Silver | `camara.silver.despesas` | Delta | 1 linha = 1 lançamento, 35 colunas tipadas e comentadas, flags de DQ | 209.097 |
+| 🥈 Silver | `camara.silver.dq_resultados` | Delta | violações por regra, a cada execução | 4 por execução |
+| 🥇 Gold | `camara.gold.gasto_partido_uf_mes` | Delta | gasto por partido, UF e mês | 2.626 |
+| 🥇 Gold | `camara.gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.547 |
+| 🥇 Gold | `camara.gold.ranking_deputados` | Delta | ranking anual de deputados e lideranças | 574 |
+
+Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
+
+## Decisões
+
+**Grão da Silver.** Uma linha corresponde a um lançamento de despesa: um documento (ou parcela
+de documento) de um deputado, como a Câmara publica. Estornos são lançamentos próprios.
+
+**Chave de 7 campos.** A fonte não tem chave única. Testes de unicidade na Bronze de 2025:
+
+| Chave candidata | Grupos repetidos |
+|---|---|
+| `idDocumento` | 6.891 |
+| `numeroDeputadoID, idDocumento, parcela` | 7.419 |
+| `numeroDeputadoID, idDocumento, numero, parcela, mes` | 6.195 |
+| idem + `lote` | 6.195 |
+| idem + `lote, ressarcimento` | 6.195 |
+| idem + `lote, numeroSubCota, cnpjCPF` | 6.162 |
+| **idem + `valorLiquido, lote`** | **0** |
+
+Um mesmo documento pode ter vários lançamentos que só se distinguem pelo valor. São quase sempre
+bilhetes de passagem aérea com emissão e estorno:
+
+| Bilhete | Lançamentos |
+|---|---|
+| `9572215631570` (BSB/AJU) | +560,47 e −560,47 |
+| `9572243430410` (BSB/JPA) | +1.717,42 e −1.717,42 |
+| `BFBWSI` (BSB/CGH) | +494,83 e −3,34 (estorno parcial) |
+
+A chave adotada é `numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`,
+gravada como `chave_despesa = sha2-256(...)`.
+
+**Versão.** As colunas que podem mudar num mesmo lançamento são `valor_glosa`,
+`valor_restituicao` e `data_pagamento_restituicao`, além das flags de DQ. O `MERGE` só faz
+`UPDATE` quando alguma delas muda, com comparação null-safe `<=>`.
+
+**Escopo.** Entram todos os tipos de despesa, sem filtro. As 7.841 linhas de TELEFONIA com
+`idDocumento = 0` também entram, porque são lançamentos legítimos (ramais).
+
+**Estornos.** Os 8.039 lançamentos com valor negativo ficam marcados como `is_estorno` e, na Gold,
+abatem o gasto do grupo em que caem.
+
+**`""` → `null`.** A Bronze guarda campos vazios como string vazia. Na Silver, todo texto passa por
+`nullif(trim(x), '')` antes do `try_cast`/`try_to_timestamp`. O CNPJ/CPF fica só com os dígitos.
+
+**Auto Loader com `availableNow`.** A Bronze lê a landing em modo streaming incremental e para
+quando não há mais arquivos novos. O checkpoint garante que reexecutar não duplica: em todas as execuções
+seguintes à primeira (11 até agora), a Bronze gravou 0 linhas.
+
+**Data quality, avaliada antes do MERGE:**
+
+| Regra | Verificação | Ação | Violações (2025) |
+|---|---|---|---|
+| R1 | `chave_despesa` não nula e única no lote | **falha o Job** | 0 |
+| R2 | `data_emissao` não futura, ano em `[ano-1, ano]`; nula só em TELEFONIA e AUXÍLIO-MORADIA | marca `dq_data_suspeita` | 860 |
+| R3 | `valor_liquido` entre −50.000 e 200.000 | marca `dq_valor_atipico` | 1 |
+| R4 | CNPJ/CPF com 11 ou 14 dígitos, quando preenchido | marca `dq_documento_invalido` | 0 |
+
+- **R2:** as 860 violações são emissões datadas de 2026, em competências de 2025. O auxílio-moradia
+  entrou como exceção porque não tem documento com data de emissão. Antes da exceção, a R2 marcava 1.694 linhas.
+- **R3:** a faixa foi escolhida olhando a distribuição: mediana R$ 252,87, p99,9% R$ 33.300,
+  máximo R$ 140.000. Os valores altos vêm de *Divulgação da atividade parlamentar*.
+- As flags **marcam, não excluem**. As contagens de cada execução ficam em `camara.silver.dq_resultados`.
+
+**Gold.** Inclui todas as linhas da Silver, com estornos e linhas marcadas. Lançamentos sem
+partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`.
+`fornecedores_por_tipo` não corta top N, para que a soma bata com a Silver. Quem consome filtra
+`ranking_no_tipo <= 10`.
+
+## Conferências
+
+| Conferência | Esperado | Obtido | |
+|---|---|---|---|
+| Landing × Fonte | 209.097 | 209.097 | ✔ |
+| Bronze × Landing | 209.097 | 209.097 | ✔ |
+| Bronze na 2ª execução (checkpoint) | +0 linhas | +0 linhas | ✔ |
+| Silver × Bronze deduplicada (0 descartes) | 209.097 | 209.097 | ✔ |
+| MERGE na 1ª execução | 209.097 inseridas | 209.097 inseridas, 0 atualizadas | ✔ |
+| MERGE na 2ª execução | 0 linhas | 0 inseridas, 0 atualizadas | ✔ |
+| Σ `gasto_partido_uf_mes` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+| Σ `fornecedores_por_tipo` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+| Σ `ranking_deputados` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+
+As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
+As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
+
+## Resultados (2025)
+
+- **Divulgação é o maior gasto:** R$ 102,1 mi, 42% do total. Depois vêm locação de veículos
+  (R$ 41,9 mi), manutenção de escritório (R$ 33,5 mi), passagens aéreas (R$ 27,1 mi) e
+  combustíveis (R$ 22,5 mi).
+- **Passagens concentradas em três companhias:** TAM (R$ 16,4 mi), GOL (R$ 6,1 mi) e Azul (R$ 4,7 mi).
+  O maior fornecedor de divulgação é o Facebook (R$ 3,3 mi).
+- **Por partido:** PL (R$ 44,6 mi), PT (R$ 31,6 mi), União (R$ 26,1 mi), PP (R$ 22,3 mi) e PSD (R$ 22,3 mi).
+  Os maiores grupos partido × UF × mês são do PL em SP e MG.
+- **Por UF:** SP (R$ 29,4 mi), MG (R$ 24,1 mi), RJ (R$ 19,2 mi), BA (R$ 18,3 mi) e RS (R$ 15,2 mi).
+- **Ranking individual liderado pelo Norte:** os 5 maiores gastos são de deputados de RR, AC e RO,
+  em torno de R$ 600 mil cada. A cota é maior nesses estados por causa da distância até Brasília.
+
+## Como rodar
+
+**Pré-requisitos:** uma conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition)
+e a [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) (v0.2xx ou mais nova).
+
+```bash
+# 1. autenticar (abre o navegador; o token fica no ~/.databrickscfg, fora do repositório)
+databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
+
+# 2. clonar
+git clone https://github.com/Wendislau/lakehouse-cota-parlamentar.git
+cd lakehouse-cota-parlamentar
+```
+
+Em `databricks.yml`, ajuste `workspace.host` para o seu workspace. Depois:
+
+```bash
+databricks bundle validate -t dev
+databricks bundle deploy   -t dev
+databricks bundle run      -t dev cota_parlamentar
+```
+
+Para outro ano, rode com o parâmetro `ano`. Cada notebook também tem o widget `ano` para rodar
+isoladamente.
+
+```bash
+databricks bundle run -t dev cota_parlamentar --params ano=2024
+```
+
+O primeiro notebook cria o catálogo `camara`, os schemas `bronze`, `silver` e `gold` e os volumes.
+
+## Evidências
+
+- [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md): saídas reais das contagens,
+  métricas dos MERGEs, histórico das tabelas, `dq_resultados` e totais Gold × Silver.
+- Run completo do Job, com as 4 tasks verdes:
+
+![Run do Job verde](docs/evidencias/job_run_verde.png)

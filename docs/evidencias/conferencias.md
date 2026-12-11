@@ -1,0 +1,193 @@
+# Evidências: conferências do pipeline (ano 2025)
+
+Saídas reais das execuções do Job `Raio-X da Cota Parlamentar · Lakehouse` e de consultas no
+SQL Warehouse, em 11/12/2026. O run completo de referência é o **806330766534840**
+(`extract`, `bronze`, `silver` e `gold` em SUCCESS, 1 min 54 s).
+
+## 1. Fonte → Landing (`01_extract`)
+
+```
+Ano: 2025
+Fonte: https://www.camara.leg.br/cotas/Ano-2025.json.zip
+Destino: /Volumes/camara/bronze/landing/cota/ano=2025
+Zip: 8.8 MB · registros na fonte: 209,097
+mes=01:  13,999 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=01/cota_2025_01.json
+mes=02:  20,494 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=02/cota_2025_02.json
+mes=03:  20,303 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=03/cota_2025_03.json
+mes=04:  21,760 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=04/cota_2025_04.json
+mes=05:  21,549 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=05/cota_2025_05.json
+mes=06:  19,666 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=06/cota_2025_06.json
+mes=07:  20,421 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=07/cota_2025_07.json
+mes=08:  15,778 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=08/cota_2025_08.json
+mes=09:  15,338 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=09/cota_2025_09.json
+mes=10:  15,388 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=10/cota_2025_10.json
+mes=11:  13,605 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=11/cota_2025_11.json
+mes=12:  10,796 registros → /Volumes/camara/bronze/landing/cota/ano=2025/mes=12/cota_2025_12.json
+Fonte:   209,097
+Landing: 209,097
+OK: Fonte = Landing
+```
+
+## 2. Landing → Bronze (`02_bronze`)
+
+```
+Landing: 209,097
+Bronze:  209,097
+OK: Landing = Bronze
+```
+
+**Reexecução sem duplicar.** `DESCRIBE HISTORY camara.bronze.cota_raw`: só a primeira execução
+gravou dados (2 micro-lotes: 169.308 + 39.789 = 209.097). As execuções seguintes só reaplicaram o
+`COMMENT` da tabela (`SET TBLPROPERTIES`), sem gravar nenhuma linha:
+
+| version | operation | linhas gravadas |
+|---|---|---|
+| 0 | CREATE TABLE | n/a |
+| 1 | STREAMING UPDATE | 169.308 |
+| 2 | STREAMING UPDATE | 39.789 |
+| 3 | SET TBLPROPERTIES (COMMENT da 1ª execução) | 0 |
+| 4 a 14 | SET TBLPROPERTIES (11 execuções seguintes do Job) | 0 |
+
+```
+bronze  | arquivos | primeira_ingestao        | ultima_ingestao
+209097  | 12       | 2026-12-11T16:36:38.724Z | 2026-12-11T16:36:39.622Z
+```
+
+## 3. Testes de unicidade de chave (Bronze)
+
+| Chave candidata | Grupos repetidos | Linhas envolvidas |
+|---|---|---|
+| `idDocumento` | 6.891 | 21.980 |
+| `numeroDeputadoID, idDocumento, parcela` | 7.419 | 21.958 |
+| `numeroDeputadoID, idDocumento, numero, parcela, mes` | 6.195 | 12.534 |
+| idem + `lote` | 6.195 | 12.534 |
+| idem + `lote, ressarcimento` | 6.195 | 12.534 |
+| idem + `lote, numeroSubCota, cnpjCPF` | 6.162 | 12.468 |
+| **idem + `valorLiquido, lote`** (adotada) | **0** | **0** |
+
+Linhas com `idDocumento = 0`: 7.841 (todas TELEFONIA). Linhas com `idDocumento` nulo: 1.
+
+Exemplos de grupos repetidos na chave de 5 campos, todos de `PASSAGEM AÉREA - SIGEPA`:
+
+```
+idDocumento | numero        | mes | dataEmissao         | valorLiquido | trecho
+302507      | 9572215631570 | 01  | 2025-01-15T12:00:00 |   -560.47    | BSB/AJU
+302507      | 9572215631570 | 01  | 2025-01-15T12:00:00 |    560.47    | BSB/AJU
+351095      | 9572243430410 | 07  | 2025-07-29T12:00:00 |  -1717.42    | BSB/JPA
+351095      | 9572243430410 | 07  | 2025-07-29T12:00:00 |   1717.42    | BSB/JPA
+302323      | BFBWSI        | 01  | 2025-01-14T12:00:00 |     -3.34    | BSB/CGH
+302323      | BFBWSI        | 01  | 2025-01-14T12:00:00 |    494.83    | BSB/CGH
+```
+
+## 4. Bronze → Silver (`03_silver`)
+
+```
+Linhas na bronze (2025):        209,097
+Linhas após deduplicar:          209,097
+Descartadas (chave repetida no lote, mantido o maior ingest_at): 0
+Bronze (2025):            209,097
+Silver (2025):            209,097
+OK: Silver = Bronze deduplicada
+```
+
+### Métricas dos MERGEs (`DESCRIBE HISTORY camara.silver.despesas`)
+
+| version | operation | origem | inseridas | atualizadas | o que aconteceu |
+|---|---|---|---|---|---|
+| 0 | CREATE TABLE | n/a | n/a | n/a | criação do contrato |
+| 1 | MERGE | 209.097 | **209.097** | 0 | 1ª carga |
+| 2 | MERGE | 209.097 | 0 | **0** | 2ª execução: idempotente |
+| 3 | MERGE | 209.097 | 0 | 209.097 | entrada das regras de DQ (flags null → preenchidas) |
+| 4 | MERGE | 209.097 | 0 | **0** | reexecução: idempotente |
+| 6 | MERGE | 209.097 | 0 | **834** | exceção do auxílio-moradia na R2: só as linhas cuja flag mudou |
+| 8, 10, 12, 14, 16 | MERGE | 209.097 | 0 | **0** | execuções seguintes: idempotente |
+
+As versões 5, 7, 9, 11, 13 e 15 são `CHANGE COLUMN`, a reaplicação do comentário da coluna `dq_data_suspeita`.
+
+### Data quality (`camara.silver.dq_resultados`, última execução)
+
+```
+executado_em             | regra                                                            | violacoes | acao
+2026-12-11T17:04:52.468Z | R1 chave_despesa nula ou repetida no lote                        | 0         | falha o Job
+2026-12-11T17:04:52.468Z | R2 data_emissao futura, fora de [ano-1, ano] ou nula fora de ... | 860       | marca dq_data_suspeita
+2026-12-11T17:04:52.468Z | R3 valor_liquido fora de [-50000, 200000]                        | 1         | marca dq_valor_atipico
+2026-12-11T17:04:52.468Z | R4 cnpj_cpf_fornecedor sem 11 ou 14 dígitos                      | 0         | marca dq_documento_invalido
+```
+
+Evolução da R2 entre as execuções gravadas:
+
+| execução (UTC) | R2 | R3 |
+|---|---|---|
+| 16:46:42 | 1.694 | 1 |
+| 16:48:19 | 1.694 | 1 |
+| 16:51:56 (auxílio-moradia vira exceção) | 860 | 1 |
+| 16:53:26 a 17:04:52 (5 execuções) | 860 | 1 |
+
+Perfil da Silver:
+
+```
+silver | estornos | total        | r2  | r3 | r4 | id_documento = 0
+209097 | 8039     | 240353645.33 | 860 | 1  | 0  | 7841
+```
+
+Distribuição de `valor_liquido`, base da faixa da R3:
+
+```
+min       | p0,1%   | p1%        | p50    | p99     | p99,9%  | max
+-61932.80 | -3447.0 | -1766.3976 | 252.87 | 14555.0 | 33300.0 | 140000.00
+```
+
+## 5. Silver → Gold (`04_gold`)
+
+```
+silver_valor | silver_qtd | g1_valor     | g1_qtd | g2_valor     | g2_qtd | g3_valor     | g3_qtd
+240353645.33 | 209097     | 240353645.33 | 209097 | 240353645.33 | 209097 | 240353645.33 | 209097
+```
+
+- g1 = `gasto_partido_uf_mes` (2.626 linhas)
+- g2 = `fornecedores_por_tipo` (22.547 linhas)
+- g3 = `ranking_deputados` (574 linhas)
+
+`assert_true` sobre os três pares (valor e quantidade): OK. Linhas sem partido: 937 (lideranças).
+Linhas sem UF: 0.
+
+### Top 5 de cada Gold
+
+`gasto_partido_uf_mes`:
+
+```
+mes | sigla_partido | sigla_uf | qtd_lancamentos | qtd_deputados | valor_liquido_total | ticket_medio
+7   | PL            | SP       | 599             | 18            | 679064.01           | 1133.66
+2   | PL            | SP       | 743             | 17            | 642822.78           | 865.17
+6   | PL            | MG       | 666             | 14            | 631294.22           | 947.89
+7   | PL            | MG       | 719             | 14            | 627316.36           | 872.48
+5   | PL            | SP       | 707             | 17            | 620562.16           | 877.74
+```
+
+`fornecedores_por_tipo`:
+
+```
+tipo_despesa                                  | fornecedor                               | qtd  | valor_liquido_total | ranking_no_tipo
+PASSAGEM AÉREA - SIGEPA                       | TAM                                      | 25347| 16365348.28         | 1
+PASSAGEM AÉREA - SIGEPA                       | GOL                                      | 6111 | 6052293.88          | 2
+PASSAGEM AÉREA - SIGEPA                       | AZUL                                     | 5661 | 4696245.04          | 3
+DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.          | Facebook Serviços Online do Brasil Ltda. | 888  | 3251951.87          | 1
+LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES | PANTANAL VEÍCULOS LTDA.                  | 730  | 3227314.77          | 1
+```
+
+`ranking_deputados`:
+
+```
+ranking | nome_parlamentar      | sigla_partido | sigla_uf | valor_liquido_total | qtd_lancamentos
+1       | Gabriel Mota          | UNIÃO         | RR       | 621578.60           | 63
+2       | Eduardo Velloso       | SOLIDARIEDADE | AC       | 608822.06           | 424
+3       | Albuquerque           | REPUBLICANOS  | RR       | 607323.43           | 219
+4       | Cristiane Lopes       | PODE          | RO       | 602717.30           | 755
+5       | Defensor Stélio Dener | UNIÃO         | RR       | 597495.50           | 185
+```
+
+## 6. Run do Job
+
+![Run do Job verde](job_run_verde.png)
+
+*Run 806330766534840 no Databricks: `extract` (34 s) → `bronze` (13 s) → `silver` (27 s) → `gold` (38 s), todas Succeeded, em serverless. Total: 1 min 54 s.*
