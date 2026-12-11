@@ -1,6 +1,6 @@
 # Raio-X da Cota Parlamentar
 
-**Lakehouse no Databricks com os dados abertos da Câmara dos Deputados: da fonte oficial aos KPIs, com contrato, qualidade e conferência em cada camada.**
+**Lakehouse no Databricks com a API REST de Dados Abertos da Câmara dos Deputados: da API paginada aos KPIs, com contrato, qualidade e conferência em cada camada.**
 
 ![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
 ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Unity%20Catalog-00ADD4?logo=delta&logoColor=white)
@@ -10,22 +10,22 @@
 > **Como os deputados usam a cota parlamentar: em que tipos de despesa, com quais fornecedores
 > e como isso varia por partido e por UF ao longo do ano?**
 
-[Painel](#painel-no-databricks) · [Arquitetura](#arquitetura) · [Decisões](#decisões) · [Conferências](#conferências) · [Execuções](#execuções-no-databricks) · [Como rodar](#como-rodar) · [Evidências](#evidências)
+[Painel](#painel-no-databricks) · [A fonte](#a-fonte-api-rest-paginada) · [Arquitetura](#arquitetura) · [Decisões](#decisões) · [Conferências](#conferências) · [Execuções](#execuções-no-databricks) · [Como rodar](#como-rodar) · [Evidências](#evidências)
 
 ## O que os dados mostram (2025)
 
 A Cota para o Exercício da Atividade Parlamentar (CEAP) reembolsa despesas como passagens,
 divulgação, combustível e escritório. O valor máximo mensal depende da UF do deputado.
 
-- **R$ 240,4 milhões em 209.097 lançamentos**, de 562 deputados e 12 lideranças partidárias.
-- **Divulgação da atividade parlamentar é 42% de tudo:** R$ 102,1 mi. É mais que o dobro do segundo
-  colocado, locação de veículos (R$ 41,9 mi).
-- **Três companhias aéreas concentram as passagens:** TAM, GOL e Azul somam R$ 27,1 mi
-  (R$ 16,4 + 6,1 + 4,7 mi).
-- **Os 5 maiores gastos individuais são da Região Norte** (RR, AC e RO), em torno de R$ 600 mil cada.
+- **R$ 264,2 milhões em 235.681 lançamentos** de 562 deputados.
+- **Divulgação da atividade parlamentar é 39% de tudo:** R$ 101,9 mi, mais que o dobro do segundo
+  colocado, as passagens aéreas emitidas pela Câmara (SIGEPA, R$ 48,3 mi).
+- **Três companhias aéreas ficam com as passagens:** TAM, GOL e Azul somam R$ 48,3 mi
+  (R$ 30,3 + 10,8 + 7,2 mi).
+- **Os 5 maiores gastos individuais são da Região Norte** (RR e AC), entre R$ 629 mil e R$ 646 mil.
   A cota é maior nesses estados, porque o teto inclui o custo das passagens até Brasília.
-  Na média por deputado, AC (R$ 564 mil) e RR (R$ 560 mil) lideram, mas o AP, também do Norte,
-  tem a menor média do país (R$ 290 mil): teto maior não garante gasto maior.
+  Na média por deputado, RR (R$ 621 mil) e AC (R$ 615 mil) lideram, mas o AP, também do Norte,
+  tem a menor média do país (R$ 317 mil): teto maior não garante gasto maior.
 
 ## Painel no Databricks
 
@@ -38,92 +38,68 @@ indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tip
 
 ---
 
-## A fonte
+## A fonte: API REST paginada
 
 | | |
 |---|---|
-| Publicador | Câmara dos Deputados, [Dados Abertos](https://dadosabertos.camara.leg.br/) |
-| Arquivo | `https://www.camara.leg.br/cotas/Ano-{ano}.json.zip`: um zip anual com `{"dados": [...]}` |
-| Acesso | público, sem chave de API |
-| Volume (2025) | 209.097 registros · 31 campos · zip de 8,8 MB |
+| Publicador | Câmara dos Deputados, [Dados Abertos](https://dadosabertos.camara.leg.br/swagger/api.html) |
+| Base | `https://dadosabertos.camara.leg.br/api/v2` (JSON, pública, **sem chave**) |
+| Deputados | `GET /deputados?idLegislatura=57&itens=100` → 879 registros em 9 páginas, 649 deputados distintos |
+| Status do deputado | `GET /deputados/{id}` → nome, partido e UF do último status |
+| Despesas | `GET /deputados/{id}/despesas?ano={ano}&itens=100` → 235.725 itens em 2.731 páginas (2025) |
+| Limite e paginação | no máximo **100 itens por página** (pedir `itens=1000` devolve 100); links `next`/`last`; total no cabeçalho `X-Total-Count` |
+| Fatia natural | `ano`, parâmetro do Job, dos notebooks e da Bronze |
 
-O repositório **não contém nenhuma credencial**. A fonte não exige chave de API, então nenhum
-segredo foi necessário. Se exigisse, a chave ficaria num secret scope do Databricks e seria lida
-com `dbutils.secrets.get`, nunca no notebook nem no repositório. A autenticação no Databricks fica
-no perfil local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/`) está no `.gitignore`.
+O `01_extract` faz **3.389 requisições** por execução, 8 em paralelo (`ThreadPoolExecutor`), com
+timeout e nova tentativa com espera crescente em 429, 5xx e respostas interrompidas. A extração
+leva cerca de 5 minutos. Para cada deputado, soma o `X-Total-Count` e confere com os itens recebidos.
 
-**Por que o arquivo anual e não o endpoint paginado.** O mesmo portal oferece a API REST
-`/api/v2/deputados/{id}/despesas?ano={ano}`. Testada em 11/12/2026:
+O repositório **não contém nenhuma credencial**. A API não exige chave, então nenhum segredo foi
+necessário. Se exigisse, a chave ficaria num secret scope do Databricks e seria lida com
+`dbutils.secrets.get`, nunca no notebook nem no repositório. A autenticação no Databricks fica no
+perfil local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/`) está no `.gitignore`.
 
-- **Limite de 100 itens por página:** pedindo `itens=1000`, a resposta traz 100 itens e os links
-  `next` e `last` (cabeçalho `X-Total-Count` com o total).
-- **Consulta por deputado:** é preciso listar os deputados (513 em exercício, mais os suplentes que
-  passaram pelo mandato) e paginar cada um. As lideranças partidárias, que também lançam despesas,
-  não são deputados nessa rota.
-- **Mais de 2.000 requisições** para os 209.097 lançamentos de 2025, contra **1 download de 8,8 MB**
-  do arquivo anual, que é a publicação oficial do mesmo portal, em JSON e sem chave.
-
-O arquivo anual traz o ano inteiro, lideranças incluídas, numa só requisição. A Landing guarda cada
-versão pelo hash do conteúdo, então uma nova publicação do arquivo é detectada sem paginar nada.
-
-**A API paginada entra como conferência.** Depois de gravar a Landing, o `01_extract` lista
-`/deputados` (513, em 6 páginas de 100), pega os 10 primeiros por id que aparecem no arquivo e baixa
-as despesas de cada um em `/deputados/{id}/despesas?ano={ano}&itens=100`, seguindo o link `next`
-(53 páginas, ~43 s). Os documentos são casados por id e parcela, e o resultado fica em
-`camara.bronze.conferencia_api`. Run `457029192198590`:
-
-| Medida (10 deputados) | Resultado |
-|---|---:|
-| Documentos da Landing encontrados na API | 4.084 de 4.084 |
-| Σ `valorDocumento` dos casados, API × Landing | iguais (até R$ 0,40 de arredondamento em 1 deputado) |
-| `X-Total-Count` = itens recebidos | 10 de 10 |
-| Documentos só na API com id numérico | 0 |
-| Documentos só na API com id GUID | 641 |
-| Casados com `valorLiquido` de sinal invertido na API | 3.317 |
-
-Duas diferenças foram investigadas antes de escrever o assert:
-- **Documentos com id em formato GUID** existem só na API. Nas amostras inspecionadas são passagens do
-  SIGEPA, com lote 0, e o arquivo anual não as traz. Ficam contadas à parte.
-- **O `valorLiquido` vem com sinal trocado na API** em boa parte dos documentos (ex.: documento de
-  R$ 190, líquido -190). Por isso a conferência compara `valorDocumento`.
-
-O assert reprova se faltar na API algum documento da Landing, se a API tiver documento numérico
-ausente do arquivo, ou se o valor divergir além do arredondamento.
+**Lideranças partidárias.** A rota de despesas é por deputado, e as lideranças (ex.: *Liderança do
+PT*) não são deputados: as despesas delas não vêm pela API. O arquivo anual da Câmara
+(`Ano-{ano}.json.zip`), usado na primeira versão deste projeto, as trazia (937 lançamentos,
+R$ 1,1 mi em 2025).
 
 ## Arquitetura
 
 ```mermaid
 flowchart LR
-    API["🏛️ Câmara dos Deputados<br/>Dados Abertos<br/><i>Ano-{ano}.json.zip</i>"]
+    API["🏛️ Câmara dos Deputados<br/>API REST Dados Abertos<br/><i>/deputados · /despesas<br/>100 itens por página</i>"]
 
-    subgraph ORQ["⚙️ Databricks Job · Asset Bundle · parâmetro ano"]
+    subgraph ORQ["⚙️ Databricks Job · Asset Bundle · parâmetros ano e catalogo"]
         direction LR
 
         subgraph LND["📥 Landing · volume"]
             L1["cota/ano=2025/mes=01..12<br/>JSON Lines, conteúdo intacto"]
-            C1{{"✔ Fonte = Landing<br/>209.097 registros"}}
+            C1{{"✔ Σ X-Total-Count = Landing<br/>235.725 registros"}}
         end
 
-        subgraph BRZ["🥉 Bronze · camara.bronze"]
+        subgraph BRZ["🥉 Bronze · camara_api.bronze"]
             B1["cota_raw<br/>Auto Loader + checkpoint<br/>+ ingest_at, source_file"]
         end
 
-        subgraph SLV["🥈 Silver · camara.silver"]
+        subgraph SLV["🥈 Silver · camara_api.silver"]
             S1["despesas<br/>contrato · tipos · COMMENT<br/>1 linha = 1 lançamento"]
             DQ{{"🛡️ Data Quality<br/>chave única · data válida<br/>valor plausível · CNPJ/CPF"}}
             MG{{"🔁 MERGE por chave + versão<br/>2ª execução = 0 linhas"}}
         end
 
-        subgraph GLD["🥇 Gold · camara.gold"]
+        subgraph GLD["🥇 Gold · camara_api.gold"]
             G1["gasto_partido_uf_mes"]
             G2["fornecedores_por_tipo"]
+            G3["ranking_deputados"]
+            G4["gasto_detalhado"]
             C3{{"✔ Σ Gold = Σ Silver"}}
         end
     end
 
-    BI["📊 Pergunta de negócio<br/>Como os deputados usam a cota?"]
+    BI["📊 Painel AI/BI<br/>Como os deputados usam a cota?"]
 
-    API -- "01_extract" --> L1
+    API -- "01_extract (paginado, 8 threads)" --> L1
     L1 --> C1
     L1 -- "02_bronze" --> B1
     B1 -- "03_silver" --> DQ
@@ -131,8 +107,12 @@ flowchart LR
     MG --> S1
     S1 -- "04_gold" --> G1
     S1 -- "04_gold" --> G2
+    S1 -- "04_gold" --> G3
+    S1 -- "04_gold" --> G4
     G1 --> C3
     G2 --> C3
+    G3 --> C3
+    G4 --> C3
     C3 --> BI
 
     GIT[("🐙 GitHub<br/>develop → PR → main")] -. "Git folder + bundle deploy" .-> ORQ
@@ -150,7 +130,7 @@ flowchart LR
     class L1 landing
     class B1 bronze
     class S1,MG silver
-    class G1,G2 gold
+    class G1,G2,G3,G4 gold
     class C1,C3,DQ check
     class BI biz
     class GIT git
@@ -163,197 +143,188 @@ flowchart LR
 ```
 
 Tudo roda em **um Job do Databricks** (compute serverless), definido como código num
-**Databricks Asset Bundle**. As 4 tasks são `extract → bronze → silver → gold`, e o parâmetro
-`ano` (padrão `2025`) é repassado a todas. O agendamento diário está configurado e **pausado**.
+**Databricks Asset Bundle**. As 4 tasks são `extract → bronze → silver → gold`, e os parâmetros
+`ano` (padrão `2025`) e `catalogo` (variável do bundle, padrão `camara_api`) são repassados a todas.
+O agendamento diário está configurado e **pausado**.
 
 ## Estrutura do repositório
 
 ```
 lakehouse-cota-parlamentar/
-├── databricks.yml                    # bundle: nome, target dev (mode development), warehouse do painel
+├── databricks.yml                    # bundle: target dev, variáveis catalogo e warehouse do painel
 ├── resources/
-│   ├── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetro ano, tags, schedule pausado
+│   ├── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetros ano e catalogo, tags, schedule pausado
 │   └── cota_parlamentar.dashboard.yml # painel AI/BI publicado pelo bundle
 ├── dashboards/
 │   └── cota_parlamentar.lvdash.json  # definição do painel (datasets e widgets)
 ├── src/
-│   ├── 01_extract.py                 # fonte → landing (JSON Lines por mês, versionado por hash) + conferência
-│   ├── 02_bronze.py                  # Auto Loader → camara.bronze.cota_raw
-│   ├── 03_silver.py                  # tipagem, data quality, MERGE → camara.silver.despesas
+│   ├── 01_extract.py                 # API paginada → landing (JSON Lines por mês, versionado por hash) + conferência
+│   ├── 02_bronze.py                  # Auto Loader → {catalogo}.bronze.cota_raw
+│   ├── 03_silver.py                  # tipagem, sinal, data quality, MERGE → {catalogo}.silver.despesas
 │   └── 04_gold.sql                   # KPIs + conferência Σ Gold = Σ Silver
 └── docs/
     ├── arquitetura.md                # diagrama da arquitetura
     └── evidencias/
         ├── conferencias.md           # saídas reais das conferências
-        ├── dashboard_visao_geral.png # print do painel
-        └── job_run_verde.png         # print do run completo
+        ├── dashboard_*.png           # prints do painel
+        └── job_run_verde.png         # print de um run completo
 ```
 
 ## Camadas e objetos no Unity Catalog
 
-Catálogo **`camara`**:
+Catálogo **`camara_api`** (parâmetro `catalogo`):
 
 | Camada | Objeto | Tipo | Conteúdo | Linhas (2025) |
 |---|---|---|---|---|
-| Landing | `camara.bronze.landing` → `cota/ano={ano}/mes={MM}/cota_{ano}_{MM}[_{carimbo}_{hash8}].json` | Volume | arquivo da Câmara em JSON Lines, intacto, novo arquivo só quando o conteúdo muda | 209.097 (12 arquivos) |
-| Landing | `camara.bronze.checkpoints` → `cota/ano={ano}` | Volume | checkpoint e schema do Auto Loader | n/a |
-| 🥉 Bronze | `camara.bronze.cota_raw` | Delta | registros crus (tudo string) + `ingest_at`, `source_file`, `_rescued_data` | 209.097 |
-| 🥈 Silver | `camara.silver.despesas` | Delta | 1 linha = 1 lançamento, 35 colunas tipadas e comentadas, flags de DQ | 209.097 |
-| 🥈 Silver | `camara.silver.dq_resultados` | Delta | violações por regra, a cada execução | 4 por execução |
-| 🥇 Gold | `camara.gold.gasto_partido_uf_mes` | Delta | gasto por partido, UF e mês | 2.626 |
-| 🥇 Gold | `camara.gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.547 |
-| 🥇 Gold | `camara.gold.ranking_deputados` | Delta | ranking anual de deputados e lideranças | 574 |
-| 🥇 Gold | `camara.gold.gasto_detalhado` | Delta | base do painel: mês × partido × UF × tipo × deputado × fornecedor | 123.870 |
+| Landing | `bronze.landing` → `cota/ano={ano}/mes={MM}/cota_{ano}_{MM}_{carimbo}_{hash8}.json` | Volume | itens da API em JSON Lines, intactos, + dados do deputado; novo arquivo só quando o conteúdo muda | 235.725 (12 arquivos) |
+| Landing | `bronze.checkpoints` → `cota/ano={ano}` | Volume | checkpoint e schema do Auto Loader | n/a |
+| 🥉 Bronze | `bronze.cota_raw` | Delta | registros crus (tudo string) + `ingest_at`, `source_file`, `_rescued_data` | 235.725 |
+| 🥈 Silver | `silver.despesas` | Delta | 1 linha = 1 lançamento, 29 colunas tipadas e comentadas, flags de DQ | 235.681 |
+| 🥈 Silver | `silver.dq_resultados` | Delta | violações por regra, a cada execução | 4 por execução |
+| 🥇 Gold | `gold.gasto_partido_uf_mes` | Delta | gasto por partido, UF e mês | 2.617 |
+| 🥇 Gold | `gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.516 |
+| 🥇 Gold | `gold.ranking_deputados` | Delta | ranking anual de deputados | 562 |
+| 🥇 Gold | `gold.gasto_detalhado` | Delta | base do painel: mês × partido × UF × tipo × deputado × fornecedor | 127.651 |
 
 Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
 
 ## Decisões
 
-**Fonte: arquivo anual em vez da API paginada.** Uma requisição de 8,8 MB em vez de mais de 2.000
-páginas de 100 itens, deputado por deputado. Detalhes e testes em [A fonte](#a-fonte).
+**Fonte: API REST paginada.** O mesmo portal publica um arquivo anual (`Ano-{ano}.json.zip`, 1
+download de 8,8 MB), e a primeira versão do projeto usava esse arquivo. A extração passou para a
+API para exercitar o que ela exige: listar deputados, paginar de 100 em 100, seguir o link `next`,
+conferir o `X-Total-Count` e tratar falhas de rede. Antes da troca, uma conferência comparou os dois
+em 10 deputados: os 4.084 documentos do arquivo estavam todos na API, com o mesmo valor. A API
+tinha, além disso, passagens SIGEPA com id em formato GUID que o arquivo não traz.
 
-**Grão da Silver.** Uma linha corresponde a um lançamento de despesa: um documento (ou parcela
-de documento) de um deputado, como a Câmara publica. Estornos são lançamentos próprios.
+**Sinal do valor líquido.** Na API, o `valorLiquido` vem **com o sinal trocado nos reembolsos**
+(documento de R$ 190, líquido -190). A separação é exata por tipo de despesa:
 
-**Chave de 7 campos.** A fonte não tem chave única. Testes de unicidade na Bronze de 2025:
+| Relação na API (2025) | Itens | Tipos |
+|---|---:|---|
+| `valorLiquido = -(valorDocumento - valorGlosa)` | 169.431 | reembolsos: combustível, divulgação, escritório, telefonia, ... |
+| `valorLiquido = valorDocumento - valorGlosa` | 66.074 | passagens SIGEPA e RPA, missão oficial, auxílio-moradia |
+| outro (reembolso parcial) | 220 | líquido menor que o documento |
+
+A Silver guarda o valor original em `valor_liquido_api` e calcula `valor_liquido` invertendo o sinal
+fora dos 4 tipos de sinal direto. O arquivo anual da Câmara confirma a convenção: nele, os
+reembolsos têm líquido positivo.
+
+**Grão da Silver.** Uma linha corresponde a um lançamento de despesa: um documento (ou parcela de
+documento) de um deputado, como a API publica. Estornos são lançamentos próprios.
+
+**Chave de 11 campos.** A API não tem chave única. Testes de unicidade nos 235.725 itens de 2025:
 
 | Chave candidata | Grupos repetidos |
-|---|---|
-| `idDocumento` | 6.891 |
-| `numeroDeputadoID, idDocumento, parcela` | 7.419 |
-| `numeroDeputadoID, idDocumento, numero, parcela, mes` | 6.195 |
-| idem + `lote` | 6.195 |
-| idem + `lote, ressarcimento` | 6.195 |
-| idem + `lote, numeroSubCota, cnpjCPF` | 6.162 |
-| (A) `numeroDeputadoID, idDocumento, numero, parcela, mes, valorDocumento, lote` | 70 |
-| (A) + `numeroSubCota` | 49 |
-| (A) + `numeroSubCota, restituicao` | 0, mas usa coluna de versão |
-| **`numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`** | **0** |
+|---|---:|
+| `id_deputado, codDocumento` | 13.818 |
+| + `parcela` | 13.816 |
+| + `numDocumento, mes, codLote` | 12.269 |
+| + `valorDocumento` | 114 |
+| + `valorLiquido` | 43 |
+| + `dataDocumento, tipoDespesa, cnpjCpfFornecedor` | 43 |
 
-Um mesmo documento pode ter vários lançamentos que só se distinguem pelo valor. Na maioria dos
-casos, são bilhetes de passagem aérea com emissão e estorno:
+Os 43 grupos que sobram são **cópias idênticas**: os 44 itens repetidos têm todos os campos iguais e
+são passagens SIGEPA que a API devolve duas vezes. A deduplicação da Silver os descarta. Nenhuma
+combinação sem o valor é única, porque um mesmo bilhete tem emissão (+) e estorno (−) no mesmo mês e
+parcela. A fonte funciona como um **livro-caixa**: correções viram lançamentos novos. A chave adotada é
+`id_deputado, id_documento, num_documento, parcela, mes, lote, valor_documento, valor_liquido_api,
+data_emissao, tipo_despesa, cnpj_cpf_fornecedor`, gravada como `chave_despesa = sha2-256(...)`.
 
-| Bilhete | Lançamentos |
-|---|---|
-| `9572215631570` (BSB/AJU) | +560,47 e −560,47 |
-| `9572243430410` (BSB/JPA) | +1.717,42 e −1.717,42 |
-| `BFBWSI` (BSB/CGH) | +494,83 e −3,34 (estorno parcial) |
+**Versão.** As colunas de versão cobrem o que pode mudar num mesmo lançamento: `valor_glosa`,
+`url_documento`, `nome_parlamentar`, `sigla_partido`, `sigla_uf` e as flags de DQ. O `MERGE` só faz
+`UPDATE` quando alguma delas muda, com comparação null-safe `<=>`.
 
-Trocar `valorLiquido` por `valorDocumento` resolve os estornos, mas sobram 70 documentos com duas
-linhas cada. Neles, a correção não altera o lançamento original: ela vira um **lançamento novo**.
+**Partido e UF.** A despesa não traz o partido. Ele vem do **último status** do deputado
+(`/deputados/{id}`). Quem trocou de partido no ano aparece no partido atual.
 
-| Documento | Linha 1 | Linha 2 |
-|---|---|---|
-| Fatura Claro `7869356` (R$ 705,92) | 309,68 em MANUTENÇÃO DE ESCRITÓRIO | 396,24 em TELEFONIA (mesma fatura dividida em 2 subcotas) |
-| Sem Parar `7871492` (R$ 176,37) | reembolso de 176,37 | líquido 0, restituição de 20,00 |
-| Locadora JMX `7875368` (R$ 8.100) | reembolso de 8.100 | líquido 0, restituição integral de 8.100 |
+**Landing versionada por conteúdo.** O `01_extract` ordena os registros de cada mês (a ordem das
+threads varia) e calcula o sha256 do conteúdo. Se já existe na pasta um arquivo com o mesmo hash,
+nada é gravado. Se o conteúdo mudou, grava um **novo** arquivo
+`cota_{ano}_{MM}_{yyyyMMddHHmmss}_{hash8}.json`, sem sobrescrever o anterior. Motivo: o Auto Loader
+(`cloudFiles.allowOverwrites = false`, o padrão) ignora arquivo sobrescrito, então uma correção da
+Câmara nunca chegaria à Bronze. Com um arquivo novo, ela chega: a Silver deduplica pela chave,
+mantendo o maior `ingest_at`, e o `MERGE` atualiza só o que mudou.
 
-A única combinação sem `valorLiquido` que fica única inclui `restituicao`, que é justamente uma
-coluna de versão. Com ela na chave, uma restituição nunca seria detectada como mudança. Por isso
-essa opção foi descartada.
+**Catálogo como parâmetro.** O catálogo é a variável `catalogo` do bundle, repassada ao Job, aos
+notebooks e ao painel (`dataset_catalog`). O SQL da Gold usa `USE CATALOG IDENTIFIER(:catalogo)`.
+A versão anterior, com o arquivo anual, continua intacta no catálogo `camara`.
 
-**Conclusão:** a fonte funciona como um **livro-caixa**. Estornos, divisões de subcota e
-restituições são publicados como lançamentos novos, e por isso `valor_liquido` faz parte da
-identidade do lançamento. A chave adotada é
-`numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`, gravada como
-`chave_despesa = sha2-256(...)`.
+**Bronze em tabela única.** O recorte é o `ano`. Dele derivam a pasta da landing, o checkpoint do
+Auto Loader e o filtro aplicado na Silver e na Gold. Todos os anos vão para `bronze.cota_raw`, e a
+rastreabilidade fica na coluna `source_file`.
 
-**Versão.** As colunas de versão cobrem as correções feitas no **próprio** lançamento:
-`valor_glosa`, `valor_restituicao` e `data_pagamento_restituicao`, além das flags de DQ. O
-`MERGE` só faz `UPDATE` quando alguma delas muda, com comparação null-safe `<=>`.
+**Escopo.** Entram todos os 21 tipos de despesa, sem filtro. As 7.841 linhas de TELEFONIA com
+`codDocumento = 0` também entram, porque são lançamentos legítimos (ramais).
 
-**Landing versionada por conteúdo.** O `01_extract` calcula o sha256 do conteúdo de cada mês. Se
-já existe na pasta um arquivo com o mesmo hash, nada é gravado. Se o conteúdo mudou, grava um
-**novo** arquivo `cota_{ano}_{MM}_{yyyyMMddHHmmss}_{hash8}.json`, sem sobrescrever o anterior.
-Motivo: o Auto Loader (`cloudFiles.allowOverwrites = false`, o padrão) ignora arquivo sobrescrito,
-então uma republicação da Câmara nunca chegaria à Bronze. Com um arquivo novo, ela chega: a
-Silver deduplica pela chave, mantendo o maior `ingest_at`, e o `MERGE` atualiza só o que mudou.
-A conferência Fonte = Landing usa o arquivo **vigente** de cada mês, aquele cujo hash bate com a fonte.
+**Estornos.** Os 13.630 lançamentos com valor líquido negativo ficam marcados como `is_estorno` e,
+na Gold, abatem o gasto do grupo em que caem.
 
-**Bronze em tabela única.** O recorte é o `ano`. Dele derivam a pasta da landing
-(`cota/ano={ano}`), o checkpoint do Auto Loader (`checkpoints/cota/ano={ano}`) e o filtro aplicado
-na Silver e na Gold. Todos os anos vão para `camara.bronze.cota_raw`: uma tabela por ano
-fragmentaria a Bronze sem ganho, e a rastreabilidade fica na coluna `source_file`.
-
-**Escopo.** Entram todos os tipos de despesa, sem filtro. As 7.841 linhas de TELEFONIA com
-`idDocumento = 0` também entram, porque são lançamentos legítimos (ramais).
-
-**Estornos.** Os 8.039 lançamentos com valor negativo ficam marcados como `is_estorno` e, na Gold,
-abatem o gasto do grupo em que caem.
-
-**`""` → `null`.** A Bronze guarda campos vazios como string vazia. Na Silver, todo texto passa por
+**`""` → `null`.** A Bronze guarda tudo como string. Na Silver, todo texto passa por
 `nullif(trim(x), '')` antes do `try_cast`/`try_to_timestamp`. O CNPJ/CPF fica só com os dígitos.
 
-**Auto Loader com `availableNow`.** A Bronze lê a landing em modo streaming incremental e para
-quando não há mais arquivos novos. O checkpoint garante que reexecutar não duplica: em todas as execuções
-seguintes à primeira (13 até agora), a Bronze gravou 0 linhas.
+**Auto Loader com `availableNow`.** A Bronze lê a landing em modo streaming incremental e para quando
+não há mais arquivos novos. O checkpoint garante que reexecutar não duplica.
 
 **Data quality, avaliada antes do MERGE:**
 
 | Regra | Verificação | Ação | Violações (2025) |
 |---|---|---|---|
 | R1 | `chave_despesa` não nula e única no lote | **falha o Job** | 0 |
-| R2 | `data_emissao` não futura, ano em `[ano-1, ano]`; nula só em TELEFONIA e AUXÍLIO-MORADIA | marca `dq_data_suspeita` | 860 |
-| R3 | `valor_liquido` entre −50.000 e 200.000 | marca `dq_valor_atipico` | 1 |
+| R2 | `data_emissao` não futura, ano em `[ano-1, ano]`; nula só em TELEFONIA e AUXÍLIO-MORADIA | marca `dq_data_suspeita` | 855 |
+| R3 | `valor_liquido` entre −50.000 e 200.000 | marca `dq_valor_atipico` | 0 |
 | R4 | CNPJ/CPF com 11 ou 14 dígitos, quando preenchido | marca `dq_documento_invalido` | 0 |
 
-- **R2:** as 860 violações são emissões datadas de 2026, em competências de 2025. O auxílio-moradia
-  entrou como exceção porque não tem documento com data de emissão. Antes da exceção, a R2 marcava 1.694 linhas.
-- **R3:** a faixa foi escolhida olhando a distribuição: mediana R$ 252,87, p99,9% R$ 33.300,
-  máximo R$ 140.000. Os valores altos vêm de *Divulgação da atividade parlamentar*.
-- As flags **marcam, não excluem**. As contagens de cada execução ficam em `camara.silver.dq_resultados`.
+- **R2:** as 855 violações são documentos datados de 2026 em competências de 2025. Os 8.675 itens
+  sem data são exatamente TELEFONIA (7.841) e auxílio-moradia (834), que não têm documento fiscal
+  com data de emissão.
+- **R3:** valor líquido entre −R$ 5.942,66 e R$ 140.000 (mediana R$ 266,54). Os valores altos vêm de
+  *Divulgação da atividade parlamentar*.
+- As flags **marcam, não excluem**. As contagens de cada execução ficam em `silver.dq_resultados`.
 
-**Gold.** Inclui todas as linhas da Silver, com estornos e linhas marcadas. Lançamentos sem
-partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`.
-`fornecedores_por_tipo` não corta top N, para que a soma bata com a Silver. Quem consome filtra
-`ranking_no_tipo <= 10`.
+**Gold.** Inclui todas as linhas da Silver, com estornos e linhas marcadas. `fornecedores_por_tipo`
+não corta top N, para que a soma bata com a Silver. Quem consome filtra `ranking_no_tipo <= 10`.
 
 ## Conferências
 
 | Conferência | Esperado | Obtido | |
 |---|---|---|---|
-| Landing × Fonte | 209.097 | 209.097 | ✔ |
-| Landing × API REST paginada (10 deputados) | todo documento da Landing na API | 4.084 de 4.084 | ✔ |
-| Bronze × Landing | 209.097 | 209.097 | ✔ |
+| Itens recebidos × `X-Total-Count`, por deputado (649) | iguais | 649 de 649 · Σ 235.725 | ✔ |
+| Landing × API | 235.725 | 235.725 | ✔ |
+| Bronze × Landing | 235.725 | 235.725 | ✔ |
 | Landing na reexecução (mesmo conteúdo) | 0 arquivos novos | 0 arquivos novos | ✔ |
 | Bronze na 2ª execução (checkpoint) | +0 linhas | +0 linhas | ✔ |
-| Silver × Bronze deduplicada (0 descartes) | 209.097 | 209.097 | ✔ |
-| MERGE na 1ª execução | 209.097 inseridas | 209.097 inseridas, 0 atualizadas | ✔ |
+| Silver × Bronze deduplicada (44 cópias idênticas) | 235.681 | 235.681 | ✔ |
+| MERGE na 1ª execução | 235.681 inseridas | 235.681 inseridas, 0 atualizadas | ✔ |
 | MERGE na 2ª execução | 0 linhas | 0 inseridas, 0 atualizadas | ✔ |
-| Σ `gasto_partido_uf_mes` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
-| Σ `fornecedores_por_tipo` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
-| Σ `ranking_deputados` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
-| Σ `gasto_detalhado` × Silver | R$ 240.353.645,33 · 209.097 | R$ 240.353.645,33 · 209.097 | ✔ |
+| Σ `gasto_partido_uf_mes` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
+| Σ `fornecedores_por_tipo` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
+| Σ `ranking_deputados` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
+| Σ `gasto_detalhado` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
 
 As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
 As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
 
 ## Execuções no Databricks
 
-Execuções do Job `Raio-X da Cota Parlamentar · Lakehouse` em 11/12/2026, com os números do
-histórico Delta (`DESCRIBE HISTORY`) e dos outputs das tasks:
+Execuções do Job `Raio-X da Cota Parlamentar · Lakehouse` com a API como fonte, em 11/12/2026,
+no catálogo `camara_api`:
 
-| Evidência | Carga original<br>`444896971859200` → `436527533939390` → `806598015595782` | Run verde<br>`806330766534840` | Replay<br>`819240013381159` | Replay<br>`79198660256782` |
-|---|---:|---:|---:|---:|
-| Tasks com sucesso | 1/1 → 2/2 → 3/3 | 4/4 | 4/4 | 4/4 |
-| Arquivos novos na landing | 12 | 0¹ | 0 | 0 |
-| Linhas novas na Bronze | 209.097 | 0 | 0 | 0 |
-| Silver: linhas inseridas | 209.097 | 0 | 0 | 0 |
-| Silver: linhas atualizadas | 0 | 0 | 0 | 0 |
-| Conferência Gold = Silver | n/a² | ✔ | ✔ | ✔ |
+| Evidência | 1ª carga<br>`68500113230954` | Replay<br>`467518396127990` |
+|---|---:|---:|
+| Tasks com sucesso | 4/4 | 4/4 |
+| Duração total | 7 min 17 s | 6 min 28 s |
+| `extract` (requisições à API) | 5 min 8 s (3.389) | 4 min 49 s (3.389) |
+| Itens da API = Σ `X-Total-Count` | 235.725 | 235.725 |
+| Arquivos novos na landing | 12 | 0 |
+| Linhas novas na Bronze | 235.725 | 0 |
+| Silver: linhas inseridas | 235.681 | 0 |
+| Silver: linhas atualizadas | 0 | 0 |
+| Conferência Gold = Silver | ✔ | ✔ |
 
-¹ Antes da landing versionada, o extract regravava os 12 arquivos no mesmo caminho; o Auto Loader
-ignorou a regravação e a Bronze recebeu 0 linhas. Com a versão por hash, os replays gravam 0 arquivos.
-² A Gold ainda não existia na carga original. A soma bate com R$ 240.353.645,33 e 209.097
-lançamentos em todas as execuções com a task `gold`.
-
-Entre a carga original e o run verde, as execuções de desenvolvimento registraram dois `UPDATE`s
-esperados no MERGE: 209.097 linhas quando as flags de DQ foram preenchidas, e 834 linhas quando o
-auxílio-moradia virou exceção da R2. Nas demais execuções, o MERGE mexeu em 0 linhas. Os dois runs
-vermelhos (`954582213991494` e `473276768617337`) foram falhas da task `gold` durante o
-desenvolvimento: comentários de coluna não são aceitos no `CREATE TABLE AS SELECT`. A correção veio
-logo em seguida. O histórico completo está em
-[`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
+A versão anterior, com o arquivo anual como fonte, rodou no catálogo `camara` (runs
+`806330766534840`, `819240013381159` e `79198660256782`, todos verdes, com replays de 0 linhas). O
+histórico está em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
 
 ## Como rodar
 
@@ -377,14 +348,15 @@ databricks bundle deploy   -t dev
 databricks bundle run      -t dev cota_parlamentar
 ```
 
-Para outro ano, rode com o parâmetro `ano`. Cada notebook também tem o widget `ano` para rodar
-isoladamente.
+Para outro ano ou outro catálogo, use os parâmetros. Cada notebook também tem os widgets `ano` e
+`catalogo` para rodar isoladamente.
 
 ```bash
 databricks bundle run -t dev cota_parlamentar --params ano=2024
+databricks bundle deploy -t dev --var catalogo=meu_catalogo
 ```
 
-O primeiro notebook cria o catálogo `camara`, os schemas `bronze`, `silver` e `gold` e os volumes.
+O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e os volumes.
 
 ## Evidências
 
@@ -404,10 +376,10 @@ O primeiro notebook cria o catálogo `camara`, os schemas `bronze`, `silver` e `
 
 ## Próximos passos
 
-- **Catálogo como variável do bundle** e parâmetro do Job, em vez do `camara` fixo nos notebooks,
-  para rodar em outro workspace sem editar código.
-- **Testes unitários e CI**: extrair a lógica pura (hash da landing, montagem da chave, regras de DQ)
-  para um módulo Python e rodar `ruff` e `pytest` no GitHub Actions a cada push.
+- **Partido na data da despesa**: cruzar com o histórico de filiação do deputado
+  (`/deputados/{id}/historico`) em vez de usar o último status.
+- **Testes unitários e CI**: extrair a lógica pura (paginação, hash da landing, chave, sinal, regras
+  de DQ) para um módulo Python e rodar `ruff` e `pytest` no GitHub Actions a cada push.
 - **Specs com critérios de aceite** por camada, ligando cada critério a um teste ou a uma execução.
 - **Reprodução sem Databricks**: exportar as Golds para CSV e versionar um script que refaça os KPIs localmente.
 - **Mais anos**: rodar o Job com `ano=2023` e `ano=2024` para comparar a evolução entre legislaturas.
