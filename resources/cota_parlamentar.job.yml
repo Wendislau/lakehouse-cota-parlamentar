@@ -6,7 +6,7 @@ resources:
       name: "Raio-X da Cota Parlamentar · Lakehouse"
       description: >-
         Pipeline medalhão da Cota para o Exercício da Atividade Parlamentar (CEAP) da Câmara
-        dos Deputados: extração do arquivo anual para a landing, ingestão Bronze com Auto Loader,
+        dos Deputados: extração paginada da API REST de Dados Abertos para a landing, ingestão Bronze com Auto Loader,
         Silver com data quality e MERGE idempotente, e KPIs na Gold com conferência Σ Gold = Σ Silver.
 
       tags:
@@ -17,6 +17,8 @@ resources:
       parameters:
         - name: ano
           default: "2025"
+        - name: catalogo
+          default: ${var.catalogo}
 
       # Agendável: diário às 06:00 (horário de Brasília), pausado para não rodar sozinho
       schedule:
@@ -28,29 +30,32 @@ resources:
 
       tasks:
         - task_key: extract
-          description: "Baixa Ano-{ano}.json.zip da Câmara e grava JSON Lines por mês na landing"
+          description: "Pagina a API REST (/deputados e /deputados/{id}/despesas) e grava JSON Lines por mês na landing"
           notebook_task:
             notebook_path: ../src/01_extract.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
+              catalogo: "{{job.parameters.catalogo}}"
 
         - task_key: bronze
-          description: "Auto Loader (availableNow) da landing para camara.bronze.cota_raw"
+          description: "Auto Loader (availableNow) da landing para {catalogo}.bronze.cota_raw"
           depends_on:
             - task_key: extract
           notebook_task:
             notebook_path: ../src/02_bronze.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
+              catalogo: "{{job.parameters.catalogo}}"
 
         - task_key: silver
-          description: "Tipagem, regras de DQ e MERGE idempotente em camara.silver.despesas"
+          description: "Tipagem, regras de DQ e MERGE idempotente em {catalogo}.silver.despesas"
           depends_on:
             - task_key: bronze
           notebook_task:
             notebook_path: ../src/03_silver.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
+              catalogo: "{{job.parameters.catalogo}}"
 
         - task_key: gold
           description: "KPIs por partido/UF/mês, fornecedores e deputados, com conferência contra a Silver"
@@ -60,3 +65,4 @@ resources:
             notebook_path: ../src/04_gold.sql
             base_parameters:
               ano: "{{job.parameters.ano}}"
+              catalogo: "{{job.parameters.catalogo}}"

@@ -7,6 +7,9 @@ include:
   - resources/*.yml
 
 variables:
+  catalogo:
+    description: Catálogo do Unity Catalog onde ficam as camadas bronze, silver e gold
+    default: camara_api
   warehouse_dashboard:
     description: SQL Warehouse usado pelo painel AI/BI
     lookup:

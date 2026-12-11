@@ -5,6 +5,6 @@ resources:
       display_name: "Raio-X da Cota Parlamentar · Painel"
       file_path: ../dashboards/cota_parlamentar.lvdash.json
       warehouse_id: ${var.warehouse_dashboard}
-      dataset_catalog: camara
+      dataset_catalog: ${var.catalogo}
       dataset_schema: gold
       embed_credentials: false
