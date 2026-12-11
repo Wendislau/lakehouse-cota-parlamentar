@@ -191,6 +191,96 @@ COMMENT ON COLUMN gold.gasto_detalhado.valor_liquido_total IS 'Soma do valor lí
 -- COMMAND ----------
 
 -- MAGIC %md
+-- MAGIC ## Concentração por fornecedor (pontos de atenção)
+-- MAGIC Grão: ano × deputado × fornecedor (CNPJ/CPF). Mostra quanto do gasto anual de cada deputado vai
+-- MAGIC para cada fornecedor. `pct_do_deputado` só é calculado quando o total do deputado é positivo.
+-- MAGIC Concentração alta é um **ponto de atenção, não uma irregularidade**: contratos de divulgação ou
+-- MAGIC aluguel de escritório, por exemplo, costumam ter um único fornecedor.
+
+-- COMMAND ----------
+
+CREATE OR REPLACE TABLE gold.concentracao_fornecedor
+COMMENT 'Gold: gasto anual de cada deputado por fornecedor, com a participação do fornecedor no total do deputado.'
+AS
+WITH base AS (
+  SELECT
+    ano,
+    id_deputado,
+    cnpj_cpf_fornecedor,
+    max(fornecedor)                           AS fornecedor,
+    max_by(tipo_despesa, valor_liquido)       AS tipo_principal,
+    count(*)                                  AS qtd_lancamentos,
+    CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total
+  FROM silver.despesas
+  WHERE ano = CAST(:ano AS INT)
+  GROUP BY ano, id_deputado, cnpj_cpf_fornecedor
+),
+dep AS (
+  SELECT ano, id_deputado, nome_parlamentar, sigla_partido, sigla_uf, valor_liquido_total AS valor_total_deputado
+  FROM gold.ranking_deputados
+  WHERE ano = CAST(:ano AS INT)
+)
+SELECT
+  b.ano, b.id_deputado, d.nome_parlamentar, d.sigla_partido, d.sigla_uf,
+  b.cnpj_cpf_fornecedor, b.fornecedor, b.tipo_principal, b.qtd_lancamentos, b.valor_liquido_total,
+  d.valor_total_deputado,
+  CASE WHEN d.valor_total_deputado > 0
+       THEN CAST(b.valor_liquido_total / d.valor_total_deputado AS DECIMAL(9,6)) END AS pct_do_deputado,
+  CAST(row_number() OVER (PARTITION BY b.ano, b.id_deputado
+                          ORDER BY b.valor_liquido_total DESC, b.cnpj_cpf_fornecedor) AS INT) AS ranking_no_deputado
+FROM base b
+JOIN dep d ON d.ano = b.ano AND d.id_deputado = b.id_deputado;
+
+COMMENT ON COLUMN gold.concentracao_fornecedor.ano IS 'Ano de competência';
+COMMENT ON COLUMN gold.concentracao_fornecedor.id_deputado IS 'Identificador do deputado na API de Dados Abertos';
+COMMENT ON COLUMN gold.concentracao_fornecedor.nome_parlamentar IS 'Nome parlamentar';
+COMMENT ON COLUMN gold.concentracao_fornecedor.sigla_partido IS 'Partido do deputado (como em ranking_deputados)';
+COMMENT ON COLUMN gold.concentracao_fornecedor.sigla_uf IS 'UF do deputado';
+COMMENT ON COLUMN gold.concentracao_fornecedor.cnpj_cpf_fornecedor IS 'CNPJ ou CPF do fornecedor, somente números (nulo quando a fonte não informa)';
+COMMENT ON COLUMN gold.concentracao_fornecedor.fornecedor IS 'Nome do fornecedor';
+COMMENT ON COLUMN gold.concentracao_fornecedor.tipo_principal IS 'Tipo de despesa do maior lançamento com esse fornecedor';
+COMMENT ON COLUMN gold.concentracao_fornecedor.qtd_lancamentos IS 'Quantidade de lançamentos do deputado com o fornecedor no ano';
+COMMENT ON COLUMN gold.concentracao_fornecedor.valor_liquido_total IS 'Soma do valor líquido do deputado com o fornecedor no ano, em R$';
+COMMENT ON COLUMN gold.concentracao_fornecedor.valor_total_deputado IS 'Gasto total do deputado no ano, em R$';
+COMMENT ON COLUMN gold.concentracao_fornecedor.pct_do_deputado IS 'Participação do fornecedor no gasto do deputado (0 a 1); nulo se o total do deputado não for positivo';
+COMMENT ON COLUMN gold.concentracao_fornecedor.ranking_no_deputado IS 'Posição do fornecedor no gasto do deputado (1 = maior)';
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Divulgação por mês, com valores redondos
+-- MAGIC Só o tipo *Divulgação da atividade parlamentar*. `valor_redondo` soma os lançamentos com valor
+-- MAGIC exato em múltiplos de R$ 1.000 (a partir de R$ 1.000), padrão típico de contrato mensal fixo.
+
+-- COMMAND ----------
+
+CREATE OR REPLACE TABLE gold.divulgacao_mensal
+COMMENT 'Gold: gasto com divulgação da atividade parlamentar por mês, partido e UF, separando lançamentos em valores redondos (múltiplos de R$ 1.000).'
+AS
+SELECT
+  ano,
+  mes,
+  coalesce(sigla_partido, 'SEM PARTIDO')    AS sigla_partido,
+  coalesce(sigla_uf, 'SEM UF')              AS sigla_uf,
+  count(*)                                  AS qtd_lancamentos,
+  CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total,
+  CAST(count_if(valor_liquido >= 1000 AND valor_liquido % 1000 = 0) AS BIGINT) AS qtd_redondo,
+  CAST(coalesce(sum(CASE WHEN valor_liquido >= 1000 AND valor_liquido % 1000 = 0 THEN valor_liquido END), 0) AS DECIMAL(18,2)) AS valor_redondo
+FROM silver.despesas
+WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.'
+GROUP BY ano, mes, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF');
+
+COMMENT ON COLUMN gold.divulgacao_mensal.ano IS 'Ano de competência';
+COMMENT ON COLUMN gold.divulgacao_mensal.mes IS 'Mês de competência';
+COMMENT ON COLUMN gold.divulgacao_mensal.sigla_partido IS 'Partido do deputado no último status da API (SEM PARTIDO quando não há)';
+COMMENT ON COLUMN gold.divulgacao_mensal.sigla_uf IS 'UF do deputado no último status da API';
+COMMENT ON COLUMN gold.divulgacao_mensal.qtd_lancamentos IS 'Quantidade de lançamentos de divulgação (inclui estornos)';
+COMMENT ON COLUMN gold.divulgacao_mensal.valor_liquido_total IS 'Soma do valor líquido de divulgação, em R$';
+COMMENT ON COLUMN gold.divulgacao_mensal.qtd_redondo IS 'Lançamentos com valor exato em múltiplos de R$ 1.000';
+COMMENT ON COLUMN gold.divulgacao_mensal.valor_redondo IS 'Soma dos lançamentos com valor exato em múltiplos de R$ 1.000, em R$';
+-- COMMAND ----------
+
+-- MAGIC %md
 -- MAGIC ## Linhas sem partido ou sem UF
 
 -- COMMAND ----------
@@ -214,14 +304,20 @@ WITH s  AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM silver.desp
      g1 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.gasto_partido_uf_mes WHERE ano = CAST(:ano AS INT)),
      g2 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.fornecedores_por_tipo WHERE ano = CAST(:ano AS INT)),
      g3 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.ranking_deputados WHERE ano = CAST(:ano AS INT)),
-     g4 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.gasto_detalhado WHERE ano = CAST(:ano AS INT))
+     g4 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.gasto_detalhado WHERE ano = CAST(:ano AS INT)),
+     g5 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.concentracao_fornecedor WHERE ano = CAST(:ano AS INT)),
+     sd AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM silver.despesas WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.'),
+     g6 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.divulgacao_mensal WHERE ano = CAST(:ano AS INT))
 SELECT
   s.valor  AS silver_valor,         s.qtd  AS silver_qtd,
   g1.valor AS partido_uf_mes_valor, g1.qtd AS partido_uf_mes_qtd,
   g2.valor AS fornecedores_valor,   g2.qtd AS fornecedores_qtd,
   g3.valor AS deputados_valor,      g3.qtd AS deputados_qtd,
-  g4.valor AS detalhado_valor,      g4.qtd AS detalhado_qtd
-FROM s, g1, g2, g3, g4;
+  g4.valor AS detalhado_valor,      g4.qtd AS detalhado_qtd,
+  g5.valor AS concentracao_valor,   g5.qtd AS concentracao_qtd,
+  sd.valor AS silver_divulgacao_valor, sd.qtd AS silver_divulgacao_qtd,
+  g6.valor AS divulgacao_valor,     g6.qtd AS divulgacao_qtd
+FROM s, g1, g2, g3, g4, g5, sd, g6;
 
 -- COMMAND ----------
 
@@ -233,5 +329,7 @@ SELECT
   assert_true(partido_uf_mes_valor = silver_valor AND partido_uf_mes_qtd = silver_qtd, 'gasto_partido_uf_mes diverge da Silver') AS ok_partido_uf_mes,
   assert_true(fornecedores_valor   = silver_valor AND fornecedores_qtd   = silver_qtd, 'fornecedores_por_tipo diverge da Silver') AS ok_fornecedores,
   assert_true(deputados_valor      = silver_valor AND deputados_qtd      = silver_qtd, 'ranking_deputados diverge da Silver')    AS ok_deputados,
-  assert_true(detalhado_valor      = silver_valor AND detalhado_qtd      = silver_qtd, 'gasto_detalhado diverge da Silver')      AS ok_detalhado
+  assert_true(detalhado_valor      = silver_valor AND detalhado_qtd      = silver_qtd, 'gasto_detalhado diverge da Silver')      AS ok_detalhado,
+  assert_true(concentracao_valor   = silver_valor AND concentracao_qtd   = silver_qtd, 'concentracao_fornecedor diverge da Silver') AS ok_concentracao,
+  assert_true(divulgacao_valor = silver_divulgacao_valor AND divulgacao_qtd = silver_divulgacao_qtd, 'divulgacao_mensal diverge da Silver (divulgação)') AS ok_divulgacao
 FROM conferencia_gold;
