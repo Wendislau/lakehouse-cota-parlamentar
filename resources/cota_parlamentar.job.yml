@@ -21,3 +21,11 @@ resources:
             notebook_path: ../src/02_bronze.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          notebook_task:
+            notebook_path: ../src/03_silver.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
