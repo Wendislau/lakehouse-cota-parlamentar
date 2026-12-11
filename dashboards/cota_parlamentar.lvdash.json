@@ -52,20 +52,20 @@
         "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
         "      ELSE 'Outros'\n",
         "    END = 'Outros' THEN 'Outros' ELSE 'Demais' END AS cor_tipo,\n",
-        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PP', 'PSD', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN sigla_partido ELSE 'Outros' END AS partido_grupo,\n",
-        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PP', 'PSD', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
+        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN sigla_partido ELSE 'Outros' END AS partido_grupo,\n",
+        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
         "  CASE WHEN sigla_uf IN ('AC', 'AM', 'AP', 'PA', 'RO', 'RR', 'TO') THEN 'Região Norte' ELSE 'Demais regiões' END AS regiao,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN id_deputado END AS id_deputado,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN valor_liquido_total END AS valor_deputados,\n",
         "  cnpj_cpf_fornecedor AS cnpj,\n",
         "  qtd_lancamentos AS lancamentos,\n",
         "  valor_liquido_total AS valor\n",
-        "FROM camara.gold.gasto_detalhado\n"
+        "FROM gold.gasto_detalhado\n"
       ]
     },
     {
       "name": "base_deputados",
-      "displayName": "Gasto detalhado, sem lideranças",
+      "displayName": "Gasto detalhado, só deputados (lideranças, se houver, ficam fora)",
       "queryLines": [
         "SELECT\n",
         "  make_date(ano, mes, 1) AS competencia,\n",
@@ -115,15 +115,15 @@
         "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
         "      ELSE 'Outros'\n",
         "    END = 'Outros' THEN 'Outros' ELSE 'Demais' END AS cor_tipo,\n",
-        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PP', 'PSD', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN sigla_partido ELSE 'Outros' END AS partido_grupo,\n",
-        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PP', 'PSD', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
+        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN sigla_partido ELSE 'Outros' END AS partido_grupo,\n",
+        "  CASE WHEN sigla_partido IN ('PL', 'PT', 'UNIÃO', 'PSD', 'PP', 'REPUBLICANOS', 'MDB', 'PODE', 'PSB', 'PSDB') THEN 'Partido' ELSE 'Outros' END AS cor_partido,\n",
         "  CASE WHEN sigla_uf IN ('AC', 'AM', 'AP', 'PA', 'RO', 'RR', 'TO') THEN 'Região Norte' ELSE 'Demais regiões' END AS regiao,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN id_deputado END AS id_deputado,\n",
         "  CASE WHEN NOT sigla_partido = 'SEM PARTIDO' THEN valor_liquido_total END AS valor_deputados,\n",
         "  cnpj_cpf_fornecedor AS cnpj,\n",
         "  qtd_lancamentos AS lancamentos,\n",
         "  valor_liquido_total AS valor\n",
-        "FROM camara.gold.gasto_detalhado\n",
+        "FROM gold.gasto_detalhado\n",
         "WHERE NOT sigla_partido = 'SEM PARTIDO'\n"
       ]
     },
@@ -153,7 +153,7 @@
         "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
         "  concat(translate(format_number(100 * valor_liquido_total / SUM(valor_liquido_total) OVER (PARTITION BY tipo_despesa), 1), '.', ','), '%') AS pct_tipo,\n",
         "  valor_liquido_total AS valor\n",
-        "FROM camara.gold.fornecedores_por_tipo\n",
+        "FROM gold.fornecedores_por_tipo\n",
         "QUALIFY ranking_no_tipo <= 10\n",
         "ORDER BY valor_liquido_total DESC\n"
       ]
@@ -168,7 +168,7 @@
         "  translate(format_number(qtd_lancamentos, 0), ',', '.') AS lancamentos,\n",
         "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
         "  valor_liquido_total AS valor\n",
-        "FROM camara.gold.ranking_deputados\n",
+        "FROM gold.ranking_deputados\n",
         "WHERE sigla_partido <> 'SEM PARTIDO'\n",
         "ORDER BY valor_liquido_total DESC\n"
       ]
@@ -201,7 +201,7 @@
             "name": "fonte",
             "multilineTextboxSpec": {
               "lines": [
-                "Fonte: Câmara dos Deputados (CEAP) · valores líquidos · títulos e manchetes descrevem 2025 sem filtros"
+                "Fonte: API REST de Dados Abertos da Câmara (CEAP) · valores líquidos · títulos e manchetes descrevem 2025 sem filtros"
               ]
             }
           },
@@ -592,7 +592,7 @@
               "frame": {
                 "title": "Deputados",
                 "showTitle": true,
-                "description": "Sem as lideranças",
+                "description": "Com despesa no período",
                 "showDescription": true
               }
             }
@@ -708,7 +708,7 @@
             "name": "manchete_1",
             "multilineTextboxSpec": {
               "lines": [
-                "**No ano todo: 42% vai para divulgação:** R$ 102,1 mi, o dobro da locação de veículos"
+                "**No ano todo: 39% vai para divulgação:** R$ 101,9 mi, o dobro das passagens aéreas"
               ]
             }
           },
@@ -724,7 +724,7 @@
             "name": "manchete_2",
             "multilineTextboxSpec": {
               "lines": [
-                "**No ano todo:** TAM, GOL e Azul somam R$ 27 mi"
+                "**No ano todo:** TAM, GOL e Azul somam R$ 48 mi em passagens"
               ]
             }
           },
@@ -807,9 +807,9 @@
                       "by": "custom-order",
                       "orderedValues": [
                         "Divulgação",
+                        "Passagens aéreas (SIGEPA)",
                         "Locação de veículos",
                         "Escritório",
-                        "Passagens aéreas (SIGEPA)",
                         "Combustíveis",
                         "Hospedagem",
                         "Telefonia",
@@ -852,9 +852,9 @@
                 }
               },
               "frame": {
-                "title": "Divulgação concentra 42% do gasto no ano",
+                "title": "Divulgação concentra 39% do gasto no ano",
                 "showTitle": true,
-                "description": "Sem filtros: 42% do total. Valor líquido pelos 8 maiores tipos de despesa; os demais em Outros",
+                "description": "Sem filtros: 39% do total. Valor líquido pelos 8 maiores tipos de despesa; os demais em Outros",
                 "showDescription": true
               }
             }
@@ -929,9 +929,9 @@
                 ]
               },
               "frame": {
-                "title": "Gasto mensal entre R$ 18 mi e R$ 23 mi no ano",
+                "title": "Gasto mensal entre R$ 18 mi e R$ 24 mi no ano",
                 "showTitle": true,
-                "description": "Sem filtros: pico em julho, R$ 22,9 mi. Valor líquido por mês de competência",
+                "description": "Sem filtros: pico em outubro, R$ 23,8 mi. Valor líquido por mês de competência",
                 "showDescription": true
               }
             }
@@ -1001,8 +1001,8 @@
                         "PL",
                         "PT",
                         "UNIÃO",
-                        "PP",
                         "PSD",
+                        "PP",
                         "REPUBLICANOS",
                         "MDB",
                         "PODE",
@@ -1044,7 +1044,7 @@
               "frame": {
                 "title": "PL e PT somam um terço do gasto",
                 "showTitle": true,
-                "description": "Sem filtros: PL + PT = 32% do total. Valor líquido dos 10 maiores partidos no ano; os demais em Outros (lideranças fora)",
+                "description": "Sem filtros: PL + PT = 32% do total. Valor líquido dos 10 maiores partidos no ano; os demais em Outros",
                 "showDescription": true
               }
             }
@@ -1142,9 +1142,9 @@
                 }
               },
               "frame": {
-                "title": "AC e RR lideram o gasto médio por deputado; AP, também do Norte, é o último",
+                "title": "RR e AC lideram o gasto médio por deputado; AP, também do Norte, é o último",
                 "showTitle": true,
-                "description": "Sem filtros: AC R$ 564 mil, RR R$ 560 mil, AP R$ 290 mil. Valor líquido dividido pelos deputados com gasto na UF",
+                "description": "Sem filtros: RR R$ 621 mil, AC R$ 615 mil, AP R$ 317 mil. Valor líquido dividido pelos deputados com gasto na UF",
                 "showDescription": true
               }
             }
