@@ -5,47 +5,61 @@
       "displayName": "Indicadores do ano",
       "queryLines": [
         "SELECT\n",
-        "  SUM(valor_liquido_total) AS total_gasto,\n",
-        "  SUM(qtd_lancamentos)     AS lancamentos,\n",
-        "  (SELECT COUNT(*) FROM camara.gold.ranking_deputados WHERE sigla_partido <> 'SEM PARTIDO') AS deputados,\n",
-        "  (SELECT SUM(CASE WHEN tipo_despesa LIKE 'DIVULGA%' THEN valor_liquido_total END) / SUM(valor_liquido_total)\n",
-        "     FROM camara.gold.fornecedores_por_tipo) AS pct_divulgacao\n",
-        "FROM camara.gold.gasto_partido_uf_mes\n"
+        "  (SELECT SUM(valor_liquido_total) FROM camara.gold.gasto_partido_uf_mes) AS total_gasto,\n",
+        "  (SELECT SUM(qtd_lancamentos) FROM camara.gold.gasto_partido_uf_mes) AS lancamentos,\n",
+        "  COUNT(*) AS deputados,\n",
+        "  SUM(valor_liquido_total) / COUNT(*) AS media_por_deputado\n",
+        "FROM camara.gold.ranking_deputados\n",
+        "WHERE sigla_partido <> 'SEM PARTIDO'\n"
       ]
     },
     {
       "name": "por_tipo",
-      "displayName": "Gasto por tipo de despesa",
+      "displayName": "Gasto por tipo (top 8 + Outros)",
       "queryLines": [
-        "SELECT tipo_despesa, SUM(valor_liquido_total) AS valor, SUM(qtd_lancamentos) AS lancamentos\n",
-        "FROM camara.gold.fornecedores_por_tipo\n",
-        "GROUP BY tipo_despesa\n"
+        "SELECT tipo, SUM(valor_liquido_total) AS valor,\n",
+        "  CASE WHEN tipo = 'Divulgação' THEN 'Divulgação' ELSE 'Demais tipos' END AS destaque\n",
+        "FROM (SELECT CASE\n",
+        "    WHEN tipo_despesa LIKE 'DIVULGA%'                THEN 'Divulgação'\n",
+        "    WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE VEÍC%' THEN 'Locação de veículos'\n",
+        "    WHEN tipo_despesa LIKE 'MANUTENÇÃO DE ESCRIT%'   THEN 'Escritório'\n",
+        "    WHEN tipo_despesa = 'PASSAGEM AÉREA - SIGEPA'     THEN 'Passagens aéreas (SIGEPA)'\n",
+        "    WHEN tipo_despesa LIKE 'COMBUST%'                THEN 'Combustíveis'\n",
+        "    WHEN tipo_despesa LIKE 'HOSPEDAGEM%'             THEN 'Hospedagem'\n",
+        "    WHEN tipo_despesa = 'TELEFONIA'                   THEN 'Telefonia'\n",
+        "    WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
+        "    ELSE 'Outros'\n",
+        "  END AS tipo, valor_liquido_total FROM camara.gold.fornecedores_por_tipo)\n",
+        "GROUP BY tipo\n"
       ]
     },
     {
       "name": "por_mes",
       "displayName": "Gasto por mês",
       "queryLines": [
-        "SELECT mes, SUM(valor_liquido_total) AS valor, SUM(qtd_lancamentos) AS lancamentos\n",
+        "SELECT mes, CASE mes WHEN 1 THEN 'jan' WHEN 2 THEN 'fev' WHEN 3 THEN 'mar' WHEN 4 THEN 'abr' WHEN 5 THEN 'mai' WHEN 6 THEN 'jun' WHEN 7 THEN 'jul' WHEN 8 THEN 'ago' WHEN 9 THEN 'set' WHEN 10 THEN 'out' WHEN 11 THEN 'nov' WHEN 12 THEN 'dez' END AS mes_nome, SUM(valor_liquido_total) AS valor\n",
         "FROM camara.gold.gasto_partido_uf_mes\n",
         "GROUP BY mes\n"
       ]
     },
     {
       "name": "por_partido",
-      "displayName": "Gasto por partido",
+      "displayName": "Gasto por partido (top 10 + Outros)",
       "queryLines": [
-        "SELECT sigla_partido, SUM(valor_liquido_total) AS valor, SUM(qtd_lancamentos) AS lancamentos\n",
-        "FROM camara.gold.gasto_partido_uf_mes\n",
-        "WHERE sigla_partido <> 'SEM PARTIDO'\n",
-        "GROUP BY sigla_partido\n"
+        "WITH p AS (\n",
+        "  SELECT sigla_partido, SUM(valor_liquido_total) AS valor\n",
+        "  FROM camara.gold.gasto_partido_uf_mes WHERE sigla_partido <> 'SEM PARTIDO' GROUP BY sigla_partido),\n",
+        "r AS (SELECT *, ROW_NUMBER() OVER (ORDER BY valor DESC) AS rn FROM p)\n",
+        "SELECT CASE WHEN rn <= 10 THEN sigla_partido ELSE 'Outros' END AS partido,\n",
+        "       SUM(valor) AS valor, MIN(rn) AS ordem\n",
+        "FROM r GROUP BY 1\n"
       ]
     },
     {
       "name": "por_uf",
       "displayName": "Gasto por UF",
       "queryLines": [
-        "SELECT sigla_uf, SUM(valor_liquido_total) AS valor, SUM(qtd_lancamentos) AS lancamentos\n",
+        "SELECT sigla_uf, SUM(valor_liquido_total) AS valor\n",
         "FROM camara.gold.gasto_partido_uf_mes\n",
         "WHERE sigla_uf <> 'NA'\n",
         "GROUP BY sigla_uf\n"
@@ -55,16 +69,42 @@
       "name": "fornecedores",
       "displayName": "Top 10 fornecedores por tipo",
       "queryLines": [
-        "SELECT tipo_despesa, ranking_no_tipo, fornecedor, cnpj_cpf_fornecedor, qtd_lancamentos, valor_liquido_total\n",
+        "SELECT\n",
+        "  CASE\n",
+        "    WHEN tipo_despesa LIKE 'DIVULGA%'                THEN 'Divulgação'\n",
+        "    WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE VEÍC%' THEN 'Locação de veículos'\n",
+        "    WHEN tipo_despesa LIKE 'MANUTENÇÃO DE ESCRIT%'   THEN 'Escritório'\n",
+        "    WHEN tipo_despesa = 'PASSAGEM AÉREA - SIGEPA'     THEN 'Passagens aéreas (SIGEPA)'\n",
+        "    WHEN tipo_despesa LIKE 'COMBUST%'                THEN 'Combustíveis'\n",
+        "    WHEN tipo_despesa LIKE 'HOSPEDAGEM%'             THEN 'Hospedagem'\n",
+        "    WHEN tipo_despesa = 'TELEFONIA'                   THEN 'Telefonia'\n",
+        "    WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
+        "    ELSE initcap(lower(regexp_replace(tipo_despesa, '\\\\.$', '')))\n",
+        "  END AS tipo,\n",
+        "  ranking_no_tipo AS posicao,\n",
+        "  initcap(lower(fornecedor)) AS fornecedor,\n",
+        "  CASE length(cnpj_cpf_fornecedor)\n",
+        "      WHEN 14 THEN regexp_replace(cnpj_cpf_fornecedor, '^(\\\\d{2})(\\\\d{3})(\\\\d{3})(\\\\d{4})(\\\\d{2})$', '$1.$2.$3/$4-$5')\n",
+        "      WHEN 11 THEN regexp_replace(cnpj_cpf_fornecedor, '^(\\\\d{3})(\\\\d{3})(\\\\d{3})(\\\\d{2})$', '$1.$2.$3-$4')\n",
+        "      ELSE cnpj_cpf_fornecedor END AS documento,\n",
+        "  translate(format_number(qtd_lancamentos, 0), ',', '.') AS lancamentos,\n",
+        "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
+        "  concat(translate(format_number(100 * valor_liquido_total / SUM(valor_liquido_total) OVER (PARTITION BY tipo_despesa), 1), '.', ','), '%') AS pct_tipo,\n",
+        "  valor_liquido_total AS valor\n",
         "FROM camara.gold.fornecedores_por_tipo\n",
-        "WHERE ranking_no_tipo <= 10\n"
+        "QUALIFY ranking_no_tipo <= 10\n"
       ]
     },
     {
       "name": "deputados",
       "displayName": "Top 10 deputados",
       "queryLines": [
-        "SELECT ranking, nome_parlamentar, sigla_partido, sigla_uf, qtd_lancamentos, valor_liquido_total\n",
+        "SELECT ranking AS posicao, nome_parlamentar AS deputado,\n",
+        "  concat(sigla_partido, '-', sigla_uf) AS partido_uf,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS rotulo,\n",
+        "  translate(format_number(qtd_lancamentos, 0), ',', '.') AS lancamentos,\n",
+        "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
+        "  valor_liquido_total AS valor\n",
         "FROM camara.gold.ranking_deputados\n",
         "WHERE ranking <= 10 AND sigla_partido <> 'SEM PARTIDO'\n"
       ]
@@ -78,12 +118,11 @@
       "layout": [
         {
           "widget": {
-            "name": "titulo",
+            "name": "cabecalho",
             "multilineTextboxSpec": {
               "lines": [
                 "# Raio-X da Cota Parlamentar · 2025\n",
-                "\n",
-                "**Como os deputados usam a cota parlamentar?** Em que tipos de despesa, com quais fornecedores e como isso varia por partido e por UF ao longo do ano. Fonte: Câmara dos Deputados, Dados Abertos (CEAP). Valores líquidos: estornos abatem o gasto."
+                "Como os deputados federais usam a cota parlamentar (CEAP): tipos de despesa, fornecedores, partidos e UFs. Valores líquidos, com os estornos abatendo o gasto. Fonte: Câmara dos Deputados, Dados Abertos."
               ]
             }
           },
@@ -132,7 +171,7 @@
               "frame": {
                 "title": "Total reembolsado",
                 "showTitle": true,
-                "description": "Soma do valor líquido no ano",
+                "description": "Soma do valor líquido em 2025",
                 "showDescription": true
               }
             }
@@ -181,7 +220,7 @@
               "frame": {
                 "title": "Lançamentos",
                 "showTitle": true,
-                "description": "Documentos e parcelas, estornos incluídos",
+                "description": "Documentos e parcelas, com estornos",
                 "showDescription": true
               }
             }
@@ -230,7 +269,7 @@
               "frame": {
                 "title": "Deputados com gasto",
                 "showTitle": true,
-                "description": "Sem contar as lideranças partidárias",
+                "description": "Sem as 12 lideranças partidárias",
                 "showDescription": true
               }
             }
@@ -244,7 +283,7 @@
         },
         {
           "widget": {
-            "name": "kpi_divulgacao",
+            "name": "kpi_media",
             "queries": [
               {
                 "name": "main_query",
@@ -253,8 +292,8 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "pct_divulgacao",
-                      "expression": "`pct_divulgacao`"
+                      "name": "media_por_deputado",
+                      "expression": "`media_por_deputado`"
                     }
                   ]
                 }
@@ -265,9 +304,11 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "pct_divulgacao",
+                  "fieldName": "media_por_deputado",
                   "format": {
-                    "type": "number-percent",
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
                     "decimalPlaces": {
                       "type": "max",
                       "places": 1
@@ -276,9 +317,9 @@
                 }
               },
               "frame": {
-                "title": "Gasto em divulgação",
+                "title": "Gasto médio por deputado",
                 "showTitle": true,
-                "description": "Maior tipo de despesa da cota",
+                "description": "No ano, por deputado com gasto",
                 "showDescription": true
               }
             }
@@ -287,6 +328,26 @@
             "x": 9,
             "y": 2,
             "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "manchetes",
+            "multilineTextboxSpec": {
+              "lines": [
+                "**42% da cota vai para divulgação.** São R$ 102,1 mi em divulgação da atividade parlamentar, mais que o dobro do segundo tipo de despesa, a locação de veículos.\n",
+                "\n",
+                "**Passagens: TAM, GOL e Azul somam R$ 27 mi.** As três companhias recebem quase todo o gasto com passagens aéreas emitidas pela Câmara.\n",
+                "\n",
+                "**O Norte lidera o ranking individual.** Os 5 maiores gastos são de deputados de RR, AC e RO: o teto da cota é maior nos estados mais distantes de Brasília."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 5,
+            "width": 12,
             "height": 3
           }
         },
@@ -301,12 +362,16 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "tipo_despesa",
-                      "expression": "`tipo_despesa`"
+                      "name": "tipo",
+                      "expression": "`tipo`"
                     },
                     {
                       "name": "valor",
                       "expression": "`valor`"
+                    },
+                    {
+                      "name": "destaque",
+                      "expression": "`destaque`"
                     }
                   ]
                 }
@@ -318,7 +383,6 @@
               "encodings": {
                 "x": {
                   "fieldName": "valor",
-                  "displayName": "Valor líquido (R$)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -330,15 +394,29 @@
                       "type": "max",
                       "places": 1
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true,
+                    "hideLabels": true
                   }
                 },
                 "y": {
-                  "fieldName": "tipo_despesa",
-                  "displayName": "Tipo de despesa",
+                  "fieldName": "tipo",
                   "scale": {
                     "type": "categorical",
                     "sort": {
-                      "by": "x-reversed"
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Divulgação",
+                        "Locação de veículos",
+                        "Escritório",
+                        "Passagens aéreas (SIGEPA)",
+                        "Combustíveis",
+                        "Hospedagem",
+                        "Telefonia",
+                        "Locação de aeronaves",
+                        "Outros"
+                      ]
                     }
                   },
                   "axis": {
@@ -347,24 +425,38 @@
                 },
                 "label": {
                   "show": true
+                },
+                "color": {
+                  "fieldName": "destaque",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Divulgação",
+                        "color": "#e76624"
+                      },
+                      {
+                        "value": "Demais tipos",
+                        "color": "#338ced"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
                 }
               },
-              "mark": {
-                "colors": [
-                  "#D4A017"
-                ]
-              },
               "frame": {
-                "title": "Em que os deputados gastam",
+                "title": "Divulgação concentra 42% do gasto",
                 "showTitle": true,
-                "description": "Valor líquido por tipo de despesa",
+                "description": "Valor líquido por tipo de despesa: os 8 maiores tipos e o restante em Outros",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 5,
+            "y": 8,
             "width": 6,
             "height": 8
           }
@@ -380,8 +472,8 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "mes",
-                      "expression": "`mes`"
+                      "name": "mes_nome",
+                      "expression": "`mes_nome`"
                     },
                     {
                       "name": "valor",
@@ -393,21 +485,36 @@
             ],
             "spec": {
               "version": 3,
-              "widgetType": "line",
+              "widgetType": "bar",
               "encodings": {
                 "x": {
-                  "fieldName": "mes",
-                  "displayName": "Mês",
+                  "fieldName": "mes_nome",
                   "scale": {
                     "type": "categorical",
                     "sort": {
-                      "by": "natural-order"
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "jan",
+                        "fev",
+                        "mar",
+                        "abr",
+                        "mai",
+                        "jun",
+                        "jul",
+                        "ago",
+                        "set",
+                        "out",
+                        "nov",
+                        "dez"
+                      ]
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true
                   }
                 },
                 "y": {
                   "fieldName": "valor",
-                  "displayName": "Valor líquido (R$)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -419,28 +526,31 @@
                       "type": "max",
                       "places": 1
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true
                   }
                 },
                 "label": {
-                  "show": true
+                  "show": false
                 }
               },
               "mark": {
                 "colors": [
-                  "#D4A017"
+                  "#338ced"
                 ]
               },
               "frame": {
-                "title": "Ao longo do ano",
+                "title": "Gasto mensal entre R$ 18 mi e R$ 23 mi",
                 "showTitle": true,
-                "description": "Valor líquido por mês de competência",
+                "description": "Valor líquido por mês de competência. Pico em julho: R$ 22,9 mi",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 5,
+            "y": 8,
             "width": 6,
             "height": 8
           }
@@ -456,8 +566,8 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "sigla_partido",
-                      "expression": "`sigla_partido`"
+                      "name": "partido",
+                      "expression": "`partido`"
                     },
                     {
                       "name": "valor",
@@ -473,7 +583,6 @@
               "encodings": {
                 "x": {
                   "fieldName": "valor",
-                  "displayName": "Valor líquido (R$)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -485,11 +594,14 @@
                       "type": "max",
                       "places": 1
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true,
+                    "hideLabels": true
                   }
                 },
                 "y": {
-                  "fieldName": "sigla_partido",
-                  "displayName": "Partido",
+                  "fieldName": "partido",
                   "scale": {
                     "type": "categorical",
                     "sort": {
@@ -504,22 +616,22 @@
                   "show": true
                 }
               },
+              "frame": {
+                "title": "PL e PT somam um terço do gasto",
+                "showTitle": true,
+                "description": "Valor líquido por partido: os 10 maiores e o restante em Outros (lideranças fora)",
+                "showDescription": true
+              },
               "mark": {
                 "colors": [
-                  "#D4A017"
+                  "#338ced"
                 ]
-              },
-              "frame": {
-                "title": "Por partido",
-                "showTitle": true,
-                "description": "Lideranças partidárias fora do gráfico",
-                "showDescription": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 13,
+            "y": 16,
             "width": 6,
             "height": 9
           }
@@ -552,7 +664,6 @@
               "encodings": {
                 "x": {
                   "fieldName": "valor",
-                  "displayName": "Valor líquido (R$)",
                   "scale": {
                     "type": "quantitative"
                   },
@@ -564,11 +675,14 @@
                       "type": "max",
                       "places": 1
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true,
+                    "hideLabels": true
                   }
                 },
                 "y": {
                   "fieldName": "sigla_uf",
-                  "displayName": "UF",
                   "scale": {
                     "type": "categorical",
                     "sort": {
@@ -580,43 +694,50 @@
                   }
                 },
                 "label": {
-                  "show": true
+                  "show": false
                 }
+              },
+              "frame": {
+                "title": "SP e MG lideram em volume, com as maiores bancadas",
+                "showTitle": true,
+                "description": "Valor líquido total por UF do deputado",
+                "showDescription": true
               },
               "mark": {
                 "colors": [
-                  "#D4A017"
+                  "#338ced"
                 ]
-              },
-              "frame": {
-                "title": "Por UF",
-                "showTitle": true,
-                "description": "A cota é maior nos estados mais distantes de Brasília",
-                "showDescription": true
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 13,
+            "y": 16,
             "width": 6,
-            "height": 9
+            "height": 12
           }
-        },
+        }
+      ]
+    },
+    {
+      "name": "fornecedores_deputados",
+      "displayName": "Fornecedores e deputados",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
         {
           "widget": {
-            "name": "titulo_fornecedores",
+            "name": "cabecalho_fornecedores",
             "multilineTextboxSpec": {
               "lines": [
-                "## Com quais fornecedores\n",
-                "Escolha o tipo de despesa no filtro."
+                "## Com quem a cota é gasta\n",
+                "Escolha o tipo de despesa no filtro ao lado. O ranking e o percentual são calculados dentro do tipo."
               ]
             }
           },
           "position": {
             "x": 0,
-            "y": 22,
-            "width": 9,
+            "y": 0,
+            "width": 8,
             "height": 2
           }
         },
@@ -631,8 +752,8 @@
                   "disaggregated": false,
                   "fields": [
                     {
-                      "name": "tipo_despesa",
-                      "expression": "`tipo_despesa`"
+                      "name": "tipo",
+                      "expression": "`tipo`"
                     }
                   ]
                 }
@@ -644,7 +765,7 @@
               "encodings": {
                 "fields": [
                   {
-                    "fieldName": "tipo_despesa",
+                    "fieldName": "tipo",
                     "displayName": "Tipo de despesa",
                     "queryName": "filtro_tipo_fornecedores"
                   }
@@ -656,7 +777,7 @@
                     "dataType": "STRING",
                     "values": [
                       {
-                        "value": "PASSAGEM AÉREA - SIGEPA"
+                        "value": "Divulgação"
                       }
                     ]
                   }
@@ -669,9 +790,9 @@
             }
           },
           "position": {
-            "x": 9,
-            "y": 22,
-            "width": 3,
+            "x": 8,
+            "y": 0,
+            "width": 4,
             "height": 2
           }
         },
@@ -686,28 +807,28 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "ranking_no_tipo",
-                      "expression": "`ranking_no_tipo`"
+                      "name": "posicao",
+                      "expression": "`posicao`"
                     },
                     {
                       "name": "fornecedor",
                       "expression": "`fornecedor`"
                     },
                     {
-                      "name": "cnpj_cpf_fornecedor",
-                      "expression": "`cnpj_cpf_fornecedor`"
+                      "name": "documento",
+                      "expression": "`documento`"
                     },
                     {
-                      "name": "qtd_lancamentos",
-                      "expression": "`qtd_lancamentos`"
+                      "name": "lancamentos",
+                      "expression": "`lancamentos`"
                     },
                     {
-                      "name": "valor_liquido_total",
-                      "expression": "`valor_liquido_total`"
+                      "name": "valor_fmt",
+                      "expression": "`valor_fmt`"
                     },
                     {
-                      "name": "tipo_despesa",
-                      "expression": "`tipo_despesa`"
+                      "name": "pct_tipo",
+                      "expression": "`pct_tipo`"
                     }
                   ]
                 }
@@ -719,7 +840,7 @@
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "ranking_no_tipo",
+                    "fieldName": "posicao",
                     "displayName": "#"
                   },
                   {
@@ -727,36 +848,134 @@
                     "displayName": "Fornecedor"
                   },
                   {
-                    "fieldName": "cnpj_cpf_fornecedor",
+                    "fieldName": "documento",
                     "displayName": "CNPJ/CPF"
                   },
                   {
-                    "fieldName": "qtd_lancamentos",
+                    "fieldName": "lancamentos",
                     "displayName": "Lançamentos"
                   },
                   {
-                    "fieldName": "valor_liquido_total",
-                    "displayName": "Valor líquido (R$)"
+                    "fieldName": "valor_fmt",
+                    "displayName": "Valor (R$)"
                   },
                   {
-                    "fieldName": "tipo_despesa",
-                    "displayName": "Tipo de despesa"
+                    "fieldName": "pct_tipo",
+                    "displayName": "% do tipo"
                   }
                 ]
               },
               "frame": {
                 "title": "Top 10 fornecedores do tipo selecionado",
                 "showTitle": true,
-                "description": "Ranking por valor líquido dentro do tipo",
+                "description": "Ranking por valor líquido dentro do tipo de despesa",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 24,
+            "y": 2,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "barras_fornecedores",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "fornecedores",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "fornecedor",
+                      "expression": "`fornecedor`"
+                    },
+                    {
+                      "name": "valor",
+                      "expression": "`valor`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "valor",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true,
+                    "hideLabels": true
+                  }
+                },
+                "y": {
+                  "fieldName": "fornecedor",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "title": "Os 10 maiores fornecedores do tipo",
+                "showTitle": true,
+                "description": "Valor líquido no ano",
+                "showDescription": true
+              },
+              "mark": {
+                "colors": [
+                  "#338ced"
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 2,
+            "width": 5,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "nota_deputados",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Quem mais usa a cota\n",
+                "Os 5 maiores gastos são de deputados do Norte. O teto mensal da cota é maior nos estados mais distantes de Brasília, porque inclui as passagens até a capital."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 10,
             "width": 12,
-            "height": 7
+            "height": 2
           }
         },
         {
@@ -770,28 +989,24 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "ranking",
-                      "expression": "`ranking`"
+                      "name": "posicao",
+                      "expression": "`posicao`"
                     },
                     {
-                      "name": "nome_parlamentar",
-                      "expression": "`nome_parlamentar`"
+                      "name": "deputado",
+                      "expression": "`deputado`"
                     },
                     {
-                      "name": "sigla_partido",
-                      "expression": "`sigla_partido`"
+                      "name": "partido_uf",
+                      "expression": "`partido_uf`"
                     },
                     {
-                      "name": "sigla_uf",
-                      "expression": "`sigla_uf`"
+                      "name": "lancamentos",
+                      "expression": "`lancamentos`"
                     },
                     {
-                      "name": "qtd_lancamentos",
-                      "expression": "`qtd_lancamentos`"
-                    },
-                    {
-                      "name": "valor_liquido_total",
-                      "expression": "`valor_liquido_total`"
+                      "name": "valor_fmt",
+                      "expression": "`valor_fmt`"
                     }
                   ]
                 }
@@ -803,44 +1018,121 @@
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "ranking",
+                    "fieldName": "posicao",
                     "displayName": "#"
                   },
                   {
-                    "fieldName": "nome_parlamentar",
+                    "fieldName": "deputado",
                     "displayName": "Deputado"
                   },
                   {
-                    "fieldName": "sigla_partido",
-                    "displayName": "Partido"
+                    "fieldName": "partido_uf",
+                    "displayName": "Partido-UF"
                   },
                   {
-                    "fieldName": "sigla_uf",
-                    "displayName": "UF"
-                  },
-                  {
-                    "fieldName": "qtd_lancamentos",
+                    "fieldName": "lancamentos",
                     "displayName": "Lançamentos"
                   },
                   {
-                    "fieldName": "valor_liquido_total",
-                    "displayName": "Valor líquido (R$)"
+                    "fieldName": "valor_fmt",
+                    "displayName": "Valor (R$)"
                   }
                 ]
               },
               "frame": {
                 "title": "Top 10 deputados no ano",
                 "showTitle": true,
-                "description": "Os maiores gastos são de deputados da Região Norte",
+                "description": "Lideranças partidárias fora do ranking",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 31,
-            "width": 12,
-            "height": 7
+            "y": 12,
+            "width": 7,
+            "height": 8
+          }
+        },
+        {
+          "widget": {
+            "name": "barras_deputados",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "deputados",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "rotulo",
+                      "expression": "`rotulo`"
+                    },
+                    {
+                      "name": "valor",
+                      "expression": "`valor`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "valor",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true,
+                    "hideLabels": true
+                  }
+                },
+                "y": {
+                  "fieldName": "rotulo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "x-reversed"
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              },
+              "frame": {
+                "title": "Cerca de R$ 600 mil cada no topo",
+                "showTitle": true,
+                "description": "Valor líquido no ano",
+                "showDescription": true
+              },
+              "mark": {
+                "colors": [
+                  "#338ced"
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 12,
+            "width": 5,
+            "height": 8
           }
         }
       ]
