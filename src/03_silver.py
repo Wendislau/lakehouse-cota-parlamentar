@@ -144,7 +144,7 @@ print(f"Descartadas (chave repetida no lote, mantido o maior ingest_at): {descar
 # MAGIC | Regra | Verificação | Ação |
 # MAGIC |---|---|---|
 # MAGIC | **R1** | `chave_despesa` não nula e única no lote | **Falha o Job** (é o contrato da tabela) |
-# MAGIC | **R2** | `data_emissao` não futura e com ano em `[ano-1, ano]`; nula só em TELEFONIA | marca `dq_data_suspeita` |
+# MAGIC | **R2** | `data_emissao` não futura e com ano em `[ano-1, ano]`; nula só em TELEFONIA e AUXÍLIO-MORADIA | marca `dq_data_suspeita` |
 # MAGIC | **R3** | `valor_liquido` entre -50.000 e 200.000 | marca `dq_valor_atipico` |
 # MAGIC | **R4** | `cnpj_cpf_fornecedor` com 11 ou 14 dígitos, quando preenchido | marca `dq_documento_invalido` |
 # MAGIC
@@ -156,6 +156,12 @@ print(f"Descartadas (chave repetida no lote, mantido o maior ingest_at): {descar
 # MAGIC positivos são todos de *Divulgação da atividade parlamentar*, subcota que de fato concentra
 # MAGIC contratos grandes. Por isso o teto de 200.000 foi mantido. No lado negativo, os estornos
 # MAGIC costumam ser pequenos, e o piso de -50.000 isola o único estorno muito acima do padrão.
+# MAGIC
+# MAGIC **Exceções da R2.** Na versão inicial, só TELEFONIA (7.841 linhas) podia ter data nula, e a
+# MAGIC R2 marcava 1.694 linhas: 860 com emissão em 2026 e 834 de *Complementação do auxílio-moradia*
+# MAGIC sem data. O auxílio-moradia é um reembolso mensal sem documento fiscal com data de emissão,
+# MAGIC assim como a telefonia. Por isso também passou a ser exceção permitida, e a R2 caiu para
+# MAGIC **860** linhas, que são as datas realmente fora do ano.
 
 # COMMAND ----------
 
@@ -165,12 +171,14 @@ r1_repetidas = dedup.groupBy("chave_despesa").count().where("count > 1").count()
 r1_violacoes = r1_nulas + r1_repetidas
 
 VALOR_MIN, VALOR_MAX = -50000, 200000
+# Tipos de despesa que, por natureza, não têm documento com data de emissão
+TIPOS_SEM_DATA = ["TELEFONIA", "COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA"]
 
 origem = (
     dedup
     .withColumn(
         "dq_data_suspeita",
-        F.when(F.col("data_emissao").isNull(), F.coalesce(F.col("tipo_despesa") != "TELEFONIA", F.lit(True)))
+        F.when(F.col("data_emissao").isNull(), F.coalesce(~F.col("tipo_despesa").isin(*TIPOS_SEM_DATA), F.lit(True)))
         .otherwise((F.col("data_emissao") > F.current_timestamp()) | ~F.year("data_emissao").between(ano - 1, ano)),
     )
     .withColumn(
@@ -192,7 +200,7 @@ contagens = origem.agg(
 
 resultados_dq = [
     ("R1 chave_despesa nula ou repetida no lote", r1_violacoes, "falha o Job"),
-    ("R2 data_emissao futura, fora de [ano-1, ano] ou nula fora de TELEFONIA", int(contagens.r2 or 0), "marca dq_data_suspeita"),
+    ("R2 data_emissao futura, fora de [ano-1, ano] ou nula fora de TELEFONIA/AUXÍLIO-MORADIA", int(contagens.r2 or 0), "marca dq_data_suspeita"),
     (f"R3 valor_liquido fora de [{VALOR_MIN}, {VALOR_MAX}]", int(contagens.r3 or 0), "marca dq_valor_atipico"),
     ("R4 cnpj_cpf_fornecedor sem 11 ou 14 dígitos", int(contagens.r4 or 0), "marca dq_documento_invalido"),
 ]
@@ -261,7 +269,7 @@ CREATE TABLE IF NOT EXISTS {SILVER} (
   id_documento BIGINT COMMENT 'Identificador do documento na Câmara (0 em lançamentos de TELEFONIA/ramal)',
   url_documento STRING COMMENT 'URL da imagem do documento fiscal',
   is_estorno BOOLEAN COMMENT 'Verdadeiro quando valor_liquido < 0 (estorno/crédito)',
-  dq_data_suspeita BOOLEAN COMMENT 'DQ R2: data de emissão futura, fora de [ano-1, ano] ou nula fora de TELEFONIA',
+  dq_data_suspeita BOOLEAN COMMENT 'DQ R2: data de emissão futura, fora de [ano-1, ano] ou nula fora de TELEFONIA/AUXÍLIO-MORADIA',
   dq_valor_atipico BOOLEAN COMMENT 'DQ R3: valor_liquido fora da faixa esperada',
   dq_documento_invalido BOOLEAN COMMENT 'DQ R4: CNPJ/CPF preenchido sem 11 ou 14 dígitos',
   ingest_at TIMESTAMP COMMENT 'Momento da ingestão na bronze',
@@ -270,6 +278,8 @@ CREATE TABLE IF NOT EXISTS {SILVER} (
 )
 COMMENT 'Silver da Cota Parlamentar (CEAP): 1 linha = 1 lançamento de despesa de um deputado, tipado e com flags de qualidade. Carga via MERGE idempotente por chave_despesa.'
 """)
+# Mantém o comentário da R2 atualizado em tabelas criadas antes do ajuste de exceções
+spark.sql(f"ALTER TABLE {SILVER} ALTER COLUMN dq_data_suspeita COMMENT 'DQ R2: data de emissão futura, fora de [ano-1, ano] ou nula fora de TELEFONIA/AUXÍLIO-MORADIA'")
 
 # COMMAND ----------
 
