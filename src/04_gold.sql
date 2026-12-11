@@ -255,22 +255,26 @@ COMMENT ON COLUMN gold.concentracao_fornecedor.ranking_no_deputado IS 'Posição
 -- COMMAND ----------
 
 CREATE OR REPLACE TABLE gold.divulgacao_mensal
-COMMENT 'Gold: gasto com divulgação da atividade parlamentar por mês, partido e UF, separando lançamentos em valores redondos (múltiplos de R$ 1.000).'
+COMMENT 'Gold: gasto com divulgação da atividade parlamentar por mês, deputado, partido e UF, separando lançamentos em valores redondos (múltiplos de R$ 1.000).'
 AS
 SELECT
   ano,
   mes,
   coalesce(sigla_partido, 'SEM PARTIDO')    AS sigla_partido,
   coalesce(sigla_uf, 'SEM UF')              AS sigla_uf,
+  id_deputado,
+  max(nome_parlamentar)                     AS nome_parlamentar,
   count(*)                                  AS qtd_lancamentos,
   CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total,
   CAST(count_if(valor_liquido >= 1000 AND valor_liquido % 1000 = 0) AS BIGINT) AS qtd_redondo,
   CAST(coalesce(sum(CASE WHEN valor_liquido >= 1000 AND valor_liquido % 1000 = 0 THEN valor_liquido END), 0) AS DECIMAL(18,2)) AS valor_redondo
 FROM silver.despesas
 WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.'
-GROUP BY ano, mes, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF');
+GROUP BY ano, mes, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF'), id_deputado;
 
 COMMENT ON COLUMN gold.divulgacao_mensal.ano IS 'Ano de competência';
+COMMENT ON COLUMN gold.divulgacao_mensal.id_deputado IS 'Identificador do deputado na API de Dados Abertos';
+COMMENT ON COLUMN gold.divulgacao_mensal.nome_parlamentar IS 'Nome parlamentar';
 COMMENT ON COLUMN gold.divulgacao_mensal.mes IS 'Mês de competência';
 COMMENT ON COLUMN gold.divulgacao_mensal.sigla_partido IS 'Partido do deputado no último status da API (SEM PARTIDO quando não há)';
 COMMENT ON COLUMN gold.divulgacao_mensal.sigla_uf IS 'UF do deputado no último status da API';
@@ -278,6 +282,76 @@ COMMENT ON COLUMN gold.divulgacao_mensal.qtd_lancamentos IS 'Quantidade de lanç
 COMMENT ON COLUMN gold.divulgacao_mensal.valor_liquido_total IS 'Soma do valor líquido de divulgação, em R$';
 COMMENT ON COLUMN gold.divulgacao_mensal.qtd_redondo IS 'Lançamentos com valor exato em múltiplos de R$ 1.000';
 COMMENT ON COLUMN gold.divulgacao_mensal.valor_redondo IS 'Soma dos lançamentos com valor exato em múltiplos de R$ 1.000, em R$';
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Divulgação por valor exato
+-- MAGIC Quantas vezes cada valor exato aparece nos lançamentos de divulgação, por deputado. Mostra os
+-- MAGIC valores redondos que se repetem (R$ 1.000, R$ 2.000, R$ 5.000...).
+
+-- COMMAND ----------
+
+CREATE OR REPLACE TABLE gold.divulgacao_valores
+COMMENT 'Gold: lançamentos de divulgação da atividade parlamentar por deputado e valor exato do lançamento.'
+AS
+SELECT
+  ano,
+  coalesce(sigla_partido, 'SEM PARTIDO')    AS sigla_partido,
+  coalesce(sigla_uf, 'SEM UF')              AS sigla_uf,
+  id_deputado,
+  max(nome_parlamentar)                     AS nome_parlamentar,
+  valor_liquido                             AS valor_lancamento,
+  valor_liquido >= 1000 AND valor_liquido % 1000 = 0 AS redondo,
+  count(*)                                  AS qtd_lancamentos,
+  CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total
+FROM silver.despesas
+WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.'
+GROUP BY ano, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF'), id_deputado, valor_liquido;
+
+COMMENT ON COLUMN gold.divulgacao_valores.ano IS 'Ano de competência';
+COMMENT ON COLUMN gold.divulgacao_valores.sigla_partido IS 'Partido do deputado no último status da API (SEM PARTIDO quando não há)';
+COMMENT ON COLUMN gold.divulgacao_valores.sigla_uf IS 'UF do deputado no último status da API';
+COMMENT ON COLUMN gold.divulgacao_valores.id_deputado IS 'Identificador do deputado na API de Dados Abertos';
+COMMENT ON COLUMN gold.divulgacao_valores.nome_parlamentar IS 'Nome parlamentar';
+COMMENT ON COLUMN gold.divulgacao_valores.valor_lancamento IS 'Valor líquido exato do lançamento, em R$';
+COMMENT ON COLUMN gold.divulgacao_valores.redondo IS 'Verdadeiro quando o valor é múltiplo exato de R$ 1.000 (a partir de R$ 1.000)';
+COMMENT ON COLUMN gold.divulgacao_valores.qtd_lancamentos IS 'Quantidade de lançamentos do deputado com esse valor exato';
+COMMENT ON COLUMN gold.divulgacao_valores.valor_liquido_total IS 'Soma desses lançamentos, em R$';
+
+-- COMMAND ----------
+
+-- MAGIC %md
+-- MAGIC ## Combustível por dia da semana
+-- MAGIC Dia da semana da data do documento (`data_emissao`) nos lançamentos de combustível.
+
+-- COMMAND ----------
+
+CREATE OR REPLACE TABLE gold.combustivel_dia_semana
+COMMENT 'Gold: lançamentos de combustíveis e lubrificantes por deputado e dia da semana da emissão do documento.'
+AS
+SELECT
+  ano,
+  coalesce(sigla_partido, 'SEM PARTIDO')    AS sigla_partido,
+  coalesce(sigla_uf, 'SEM UF')              AS sigla_uf,
+  id_deputado,
+  max(nome_parlamentar)                     AS nome_parlamentar,
+  CAST(CASE WHEN data_emissao IS NOT NULL THEN (dayofweek(data_emissao) + 5) % 7 + 1 END AS INT) AS dia_semana_num,
+  coalesce(element_at(array('seg', 'ter', 'qua', 'qui', 'sex', 'sáb', 'dom'), (dayofweek(data_emissao) + 5) % 7 + 1), 'sem data') AS dia_semana,
+  count(*)                                  AS qtd_lancamentos,
+  CAST(sum(valor_liquido) AS DECIMAL(18,2)) AS valor_liquido_total
+FROM silver.despesas
+WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'COMBUSTÍVEIS E LUBRIFICANTES.'
+GROUP BY ano, coalesce(sigla_partido, 'SEM PARTIDO'), coalesce(sigla_uf, 'SEM UF'), id_deputado, 6, 7;
+
+COMMENT ON COLUMN gold.combustivel_dia_semana.ano IS 'Ano de competência';
+COMMENT ON COLUMN gold.combustivel_dia_semana.sigla_partido IS 'Partido do deputado no último status da API (SEM PARTIDO quando não há)';
+COMMENT ON COLUMN gold.combustivel_dia_semana.sigla_uf IS 'UF do deputado no último status da API';
+COMMENT ON COLUMN gold.combustivel_dia_semana.id_deputado IS 'Identificador do deputado na API de Dados Abertos';
+COMMENT ON COLUMN gold.combustivel_dia_semana.nome_parlamentar IS 'Nome parlamentar';
+COMMENT ON COLUMN gold.combustivel_dia_semana.dia_semana_num IS 'Dia da semana da emissão: 1 = segunda ... 7 = domingo (nulo sem data)';
+COMMENT ON COLUMN gold.combustivel_dia_semana.dia_semana IS 'Dia da semana da emissão, abreviado (seg ... dom, ou sem data)';
+COMMENT ON COLUMN gold.combustivel_dia_semana.qtd_lancamentos IS 'Quantidade de lançamentos de combustível';
+COMMENT ON COLUMN gold.combustivel_dia_semana.valor_liquido_total IS 'Soma do valor líquido, em R$';
 -- COMMAND ----------
 
 -- MAGIC %md
@@ -307,7 +381,10 @@ WITH s  AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM silver.desp
      g4 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.gasto_detalhado WHERE ano = CAST(:ano AS INT)),
      g5 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.concentracao_fornecedor WHERE ano = CAST(:ano AS INT)),
      sd AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM silver.despesas WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'DIVULGAÇÃO DA ATIVIDADE PARLAMENTAR.'),
-     g6 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.divulgacao_mensal WHERE ano = CAST(:ano AS INT))
+     g6 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.divulgacao_mensal WHERE ano = CAST(:ano AS INT)),
+     g7 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.divulgacao_valores WHERE ano = CAST(:ano AS INT)),
+     sc AS (SELECT sum(valor_liquido) AS valor, count(*) AS qtd FROM silver.despesas WHERE ano = CAST(:ano AS INT) AND tipo_despesa = 'COMBUSTÍVEIS E LUBRIFICANTES.'),
+     g8 AS (SELECT sum(valor_liquido_total) AS valor, sum(qtd_lancamentos) AS qtd FROM gold.combustivel_dia_semana WHERE ano = CAST(:ano AS INT))
 SELECT
   s.valor  AS silver_valor,         s.qtd  AS silver_qtd,
   g1.valor AS partido_uf_mes_valor, g1.qtd AS partido_uf_mes_qtd,
@@ -316,8 +393,11 @@ SELECT
   g4.valor AS detalhado_valor,      g4.qtd AS detalhado_qtd,
   g5.valor AS concentracao_valor,   g5.qtd AS concentracao_qtd,
   sd.valor AS silver_divulgacao_valor, sd.qtd AS silver_divulgacao_qtd,
-  g6.valor AS divulgacao_valor,     g6.qtd AS divulgacao_qtd
-FROM s, g1, g2, g3, g4, g5, sd, g6;
+  g6.valor AS divulgacao_valor,     g6.qtd AS divulgacao_qtd,
+  g7.valor AS valores_valor,        g7.qtd AS valores_qtd,
+  sc.valor AS silver_combustivel_valor, sc.qtd AS silver_combustivel_qtd,
+  g8.valor AS combustivel_valor,    g8.qtd AS combustivel_qtd
+FROM s, g1, g2, g3, g4, g5, sd, g6, g7, sc, g8;
 
 -- COMMAND ----------
 
@@ -331,5 +411,7 @@ SELECT
   assert_true(deputados_valor      = silver_valor AND deputados_qtd      = silver_qtd, 'ranking_deputados diverge da Silver')    AS ok_deputados,
   assert_true(detalhado_valor      = silver_valor AND detalhado_qtd      = silver_qtd, 'gasto_detalhado diverge da Silver')      AS ok_detalhado,
   assert_true(concentracao_valor   = silver_valor AND concentracao_qtd   = silver_qtd, 'concentracao_fornecedor diverge da Silver') AS ok_concentracao,
-  assert_true(divulgacao_valor = silver_divulgacao_valor AND divulgacao_qtd = silver_divulgacao_qtd, 'divulgacao_mensal diverge da Silver (divulgação)') AS ok_divulgacao
+  assert_true(divulgacao_valor = silver_divulgacao_valor AND divulgacao_qtd = silver_divulgacao_qtd, 'divulgacao_mensal diverge da Silver (divulgação)') AS ok_divulgacao,
+  assert_true(valores_valor = silver_divulgacao_valor AND valores_qtd = silver_divulgacao_qtd, 'divulgacao_valores diverge da Silver (divulgação)') AS ok_valores,
+  assert_true(combustivel_valor = silver_combustivel_valor AND combustivel_qtd = silver_combustivel_qtd, 'combustivel_dia_semana diverge da Silver (combustíveis)') AS ok_combustivel
 FROM conferencia_gold;

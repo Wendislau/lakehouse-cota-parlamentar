@@ -214,16 +214,36 @@
     },
     {
       "name": "divulgacao",
-      "displayName": "Divulgação por mês, com valores redondos",
+      "displayName": "Divulgação por mês e deputado, com valores redondos",
       "queryLines": [
         "SELECT\n",
         "  concat(lpad(CAST(mes AS STRING), 2, '0'), '-', element_at(array('jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'), mes)) AS mes_rotulo,\n",
         "  CASE WHEN mes = 12 THEN 'Dezembro' ELSE 'Demais meses' END AS cor_mes,\n",
         "  sigla_uf AS uf,\n",
         "  sigla_partido AS partido,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
         "  valor_liquido_total AS valor,\n",
-        "  valor_redondo\n",
+        "  valor_redondo,\n",
+        "  CASE WHEN mes = 12 THEN valor_liquido_total ELSE 0 END AS valor_dez,\n",
+        "  CASE WHEN mes < 12 THEN valor_liquido_total ELSE 0 END AS valor_jan_nov\n",
         "FROM gold.divulgacao_mensal\n"
+      ]
+    },
+    {
+      "name": "div_valores",
+      "displayName": "Lançamentos de divulgação em valores redondos, por valor exato",
+      "queryLines": [
+        "SELECT\n",
+        "  CASE WHEN valor_lancamento IN (1000, 2000, 3000, 5000, 10000, 6000, 4000, 8000, 15000, 7000)\n",
+        "       THEN concat('R$ ', translate(format_number(valor_lancamento, 0), ',', '.')) ELSE 'Outros redondos' END AS valor_rotulo,\n",
+        "  CASE WHEN valor_lancamento = 1000 THEN 'Destaque'\n",
+        "       WHEN valor_lancamento IN (1000, 2000, 3000, 5000, 10000, 6000, 4000, 8000, 15000, 7000) THEN 'Demais' ELSE 'Outros' END AS cor_valor,\n",
+        "  sigla_uf AS uf,\n",
+        "  sigla_partido AS partido,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
+        "  qtd_lancamentos AS lancamentos\n",
+        "FROM gold.divulgacao_valores\n",
+        "WHERE redondo\n"
       ]
     },
     {
@@ -231,7 +251,10 @@
       "displayName": "Maior fornecedor de cada deputado (gasto positivo)",
       "queryLines": [
         "SELECT id_deputado, sigla_uf AS uf, sigla_partido AS partido,\n",
-        "  CASE WHEN pct_do_deputado >= 0.3 THEN id_deputado END AS id_concentrado\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
+        "  CASE WHEN pct_do_deputado >= 0.3 THEN id_deputado END AS id_concentrado,\n",
+        "  concat(CAST(least(floor(pct_do_deputado * 10), 9) * 10 AS INT), '–', CAST(least(floor(pct_do_deputado * 10), 9) * 10 + 10 AS INT), '%') AS faixa,\n",
+        "  CASE WHEN pct_do_deputado >= 0.3 THEN '30% ou mais' ELSE 'Abaixo de 30%' END AS cor_faixa\n",
         "FROM gold.concentracao_fornecedor\n",
         "WHERE ranking_no_deputado = 1 AND valor_total_deputado > 0\n"
       ]
@@ -243,16 +266,31 @@
         "SELECT\n",
         "  nome_parlamentar AS deputado,\n",
         "  sigla_uf AS uf, sigla_partido AS partido,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
         "  concat(sigla_partido, '-', sigla_uf) AS partido_uf,\n",
         "  initcap(lower(fornecedor)) AS fornecedor,\n",
-        "  initcap(lower(regexp_replace(tipo_principal, '\\\\.$', ''))) AS tipo,\n",
         "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
-        "  concat('R$ ', translate(format_number(valor_total_deputado, 2), ',.', '.,')) AS total_fmt,\n",
         "  concat(translate(format_number(100 * pct_do_deputado, 1), '.', ','), '%') AS pct_fmt,\n",
         "  pct_do_deputado AS pct\n",
         "FROM gold.concentracao_fornecedor\n",
         "WHERE ranking_no_deputado = 1 AND valor_total_deputado >= 100000\n",
         "ORDER BY pct_do_deputado DESC\n"
+      ]
+    },
+    {
+      "name": "combustivel",
+      "displayName": "Lançamentos de combustível por dia da semana",
+      "queryLines": [
+        "SELECT\n",
+        "  concat(dia_semana_num, '-', dia_semana) AS dia,\n",
+        "  CASE WHEN dia_semana_num >= 6 THEN 'Fim de semana' ELSE 'Dia útil' END AS cor_dia,\n",
+        "  sigla_uf AS uf,\n",
+        "  sigla_partido AS partido,\n",
+        "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
+        "  qtd_lancamentos AS lancamentos,\n",
+        "  CASE WHEN dia_semana_num >= 6 THEN qtd_lancamentos ELSE 0 END AS lancamentos_fds\n",
+        "FROM gold.combustivel_dia_semana\n",
+        "WHERE dia_semana_num IS NOT NULL\n"
       ]
     }
   ],
@@ -1827,6 +1865,19 @@
                 }
               },
               {
+                "name": "filtro_uf_pontos_div_valores",
+                "query": {
+                  "datasetName": "div_valores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
+              },
+              {
                 "name": "filtro_uf_pontos_concentracao_todos",
                 "query": {
                   "datasetName": "concentracao_todos",
@@ -1851,6 +1902,19 @@
                     }
                   ]
                 }
+              },
+              {
+                "name": "filtro_uf_pontos_combustivel",
+                "query": {
+                  "datasetName": "combustivel",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
               }
             ],
             "spec": {
@@ -1866,12 +1930,22 @@
                   {
                     "fieldName": "uf",
                     "displayName": "UF",
+                    "queryName": "filtro_uf_pontos_div_valores"
+                  },
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF",
                     "queryName": "filtro_uf_pontos_concentracao_todos"
                   },
                   {
                     "fieldName": "uf",
                     "displayName": "UF",
                     "queryName": "filtro_uf_pontos_concentracao"
+                  },
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF",
+                    "queryName": "filtro_uf_pontos_combustivel"
                   }
                 ]
               },
@@ -1884,7 +1958,7 @@
           "position": {
             "x": 0,
             "y": 1,
-            "width": 6,
+            "width": 4,
             "height": 2
           }
         },
@@ -1896,6 +1970,19 @@
                 "name": "filtro_partido_pontos_divulgacao",
                 "query": {
                   "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_partido_pontos_div_valores",
+                "query": {
+                  "datasetName": "div_valores",
                   "disaggregated": false,
                   "fields": [
                     {
@@ -1930,6 +2017,19 @@
                     }
                   ]
                 }
+              },
+              {
+                "name": "filtro_partido_pontos_combustivel",
+                "query": {
+                  "datasetName": "combustivel",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
               }
             ],
             "spec": {
@@ -1945,12 +2045,22 @@
                   {
                     "fieldName": "partido",
                     "displayName": "Partido",
+                    "queryName": "filtro_partido_pontos_div_valores"
+                  },
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido",
                     "queryName": "filtro_partido_pontos_concentracao_todos"
                   },
                   {
                     "fieldName": "partido",
                     "displayName": "Partido",
                     "queryName": "filtro_partido_pontos_concentracao"
+                  },
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido",
+                    "queryName": "filtro_partido_pontos_combustivel"
                   }
                 ]
               },
@@ -1961,9 +2071,124 @@
             }
           },
           "position": {
-            "x": 6,
+            "x": 4,
             "y": 1,
-            "width": 6,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_deputado_pontos",
+            "queries": [
+              {
+                "name": "filtro_deputado_pontos_divulgacao",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_pontos_div_valores",
+                "query": {
+                  "datasetName": "div_valores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_pontos_concentracao_todos",
+                "query": {
+                  "datasetName": "concentracao_todos",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_pontos_concentracao",
+                "query": {
+                  "datasetName": "concentracao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_deputado_pontos_combustivel",
+                "query": {
+                  "datasetName": "combustivel",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputado_filtro",
+                      "expression": "`deputado_filtro`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_pontos_divulgacao"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_pontos_div_valores"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_pontos_concentracao_todos"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_pontos_concentracao"
+                  },
+                  {
+                    "fieldName": "deputado_filtro",
+                    "displayName": "Deputado",
+                    "queryName": "filtro_deputado_pontos_combustivel"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Deputado",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 1,
+            "width": 4,
             "height": 2
           }
         },
@@ -2001,9 +2226,9 @@
                 }
               },
               "frame": {
-                "title": "% da divulgação em valores redondos",
+                "title": "De cada R$ 10 em divulgação, R$ 6 são valores redondos",
                 "showTitle": true,
-                "description": "Lançamentos em múltiplos exatos de R$ 1.000 (sem filtros: 58%)",
+                "description": "% do valor em múltiplos exatos de R$ 1.000, típico de contrato fixo (sem filtros: 58%)",
                 "showDescription": true
               }
             }
@@ -2011,57 +2236,7 @@
           "position": {
             "x": 0,
             "y": 3,
-            "width": 4,
-            "height": 3
-          }
-        },
-        {
-          "widget": {
-            "name": "kpi_redondo_valor",
-            "queries": [
-              {
-                "name": "main_query",
-                "query": {
-                  "datasetName": "divulgacao",
-                  "disaggregated": false,
-                  "fields": [
-                    {
-                      "name": "soma_redondo",
-                      "expression": "SUM(`valor_redondo`)"
-                    }
-                  ]
-                }
-              }
-            ],
-            "spec": {
-              "version": 2,
-              "widgetType": "counter",
-              "encodings": {
-                "value": {
-                  "fieldName": "soma_redondo",
-                  "format": {
-                    "type": "number-currency",
-                    "currencyCode": "BRL",
-                    "abbreviation": "compact",
-                    "decimalPlaces": {
-                      "type": "max",
-                      "places": 1
-                    }
-                  }
-                }
-              },
-              "frame": {
-                "title": "Divulgação em valores redondos",
-                "showTitle": true,
-                "description": "Soma dos lançamentos em múltiplos de R$ 1.000",
-                "showDescription": true
-              }
-            }
-          },
-          "position": {
-            "x": 4,
-            "y": 3,
-            "width": 4,
+            "width": 3,
             "height": 3
           }
         },
@@ -2076,8 +2251,8 @@
                   "disaggregated": false,
                   "fields": [
                     {
-                      "name": "deputados_concentrados",
-                      "expression": "COUNT(DISTINCT `id_concentrado`)"
+                      "name": "pct_concentrados",
+                      "expression": "COUNT(DISTINCT `id_concentrado`) / COUNT(DISTINCT `id_deputado`)"
                     }
                   ]
                 }
@@ -2088,7 +2263,189 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "deputados_concentrados",
+                  "fieldName": "pct_concentrados",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "1 em cada 3 deputados depende de um único fornecedor",
+                "showTitle": true,
+                "description": "% dos deputados cujo maior fornecedor leva 30% ou mais do gasto (sem filtros: 200 de 562)",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_combustivel_fds",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "combustivel",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "pct_fds",
+                      "expression": "SUM(`lancamentos_fds`) / SUM(`lancamentos`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "pct_fds",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "1 em cada 5 notas de combustível é de sábado ou domingo",
+                "showTitle": true,
+                "description": "% das notas de combustível emitidas no fim de semana (sem filtros: 19%)",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_dezembro",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "dez_extra",
+                      "expression": "SUM(`valor_dez`) - SUM(`valor_jan_nov`) / 11"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "dez_extra",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Dezembro: R$ 2,7 mi a mais em divulgação que a média do ano",
+                "showTitle": true,
+                "description": "Dezembro menos a média mensal de jan–nov (sem filtros: R$ 11,0 mi contra R$ 8,3 mi)",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 3,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "valores_repetidos",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "div_valores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "valor_rotulo",
+                      "expression": "`valor_rotulo`"
+                    },
+                    {
+                      "name": "cor_valor",
+                      "expression": "`cor_valor`"
+                    },
+                    {
+                      "name": "contagem",
+                      "expression": "SUM(`lancamentos`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "valor_rotulo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "R$ 1.000",
+                        "R$ 2.000",
+                        "R$ 3.000",
+                        "R$ 5.000",
+                        "R$ 10.000",
+                        "R$ 6.000",
+                        "R$ 4.000",
+                        "R$ 8.000",
+                        "R$ 15.000",
+                        "R$ 7.000",
+                        "Outros redondos"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "contagem",
+                  "scale": {
+                    "type": "quantitative"
+                  },
                   "format": {
                     "type": "number-plain",
                     "abbreviation": "none",
@@ -2096,22 +2453,266 @@
                       "type": "exact",
                       "places": 0
                     }
+                  },
+                  "axis": {
+                    "hideTitle": true
                   }
+                },
+                "color": {
+                  "fieldName": "cor_valor",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Destaque",
+                        "color": "#e76624"
+                      },
+                      {
+                        "value": "Demais",
+                        "color": "#338ced"
+                      },
+                      {
+                        "value": "Outros",
+                        "color": "#8a8a8a"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
+                },
+                "label": {
+                  "show": false
                 }
               },
               "frame": {
-                "title": "Deputados com 30%+ num só fornecedor",
+                "title": "R$ 1.000 é o valor que mais se repete na divulgação: 1.449 notas",
                 "showTitle": true,
-                "description": "Maior fornecedor leva 30% ou mais do gasto anual (sem filtros: 200 de 562)",
+                "description": "Sem filtros: 45% das notas de divulgação são múltiplos exatos de R$ 1.000. Quantidade de notas por valor exato",
                 "showDescription": true
               }
             }
           },
           "position": {
-            "x": 8,
-            "y": 3,
-            "width": 4,
-            "height": 3
+            "x": 0,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "faixas_concentracao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "concentracao_todos",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "faixa",
+                      "expression": "`faixa`"
+                    },
+                    {
+                      "name": "cor_faixa",
+                      "expression": "`cor_faixa`"
+                    },
+                    {
+                      "name": "deputados_faixa",
+                      "expression": "COUNT(DISTINCT `id_deputado`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "faixa",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "0–10%",
+                        "10–20%",
+                        "20–30%",
+                        "30–40%",
+                        "40–50%",
+                        "50–60%",
+                        "60–70%",
+                        "70–80%",
+                        "80–90%",
+                        "90–100%"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "deputados_faixa",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "cor_faixa",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "30% ou mais",
+                        "color": "#e76624"
+                      },
+                      {
+                        "value": "Abaixo de 30%",
+                        "color": "#338ced"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "frame": {
+                "title": "200 deputados concentram 30% ou mais num só fornecedor",
+                "showTitle": true,
+                "description": "Deputados pela % do gasto anual que vai para o maior fornecedor; laranja = 30% ou mais",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 6,
+            "width": 6,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "combustivel_semana",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "combustivel",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "dia",
+                      "expression": "`dia`"
+                    },
+                    {
+                      "name": "cor_dia",
+                      "expression": "`cor_dia`"
+                    },
+                    {
+                      "name": "contagem",
+                      "expression": "SUM(`lancamentos`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "dia",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "1-seg",
+                        "2-ter",
+                        "3-qua",
+                        "4-qui",
+                        "5-sex",
+                        "6-sáb",
+                        "7-dom"
+                      ]
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "contagem",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "cor_dia",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Fim de semana",
+                        "color": "#e76624"
+                      },
+                      {
+                        "value": "Dia útil",
+                        "color": "#338ced"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "frame": {
+                "title": "19% das notas de combustível são de sábado ou domingo",
+                "showTitle": true,
+                "description": "Quantidade de notas de combustível pelo dia da semana da emissão; laranja = fim de semana",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 6,
+            "height": 6
           }
         },
         {
@@ -2149,7 +2750,21 @@
                   "scale": {
                     "type": "categorical",
                     "sort": {
-                      "by": "natural-order"
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "01-jan",
+                        "02-fev",
+                        "03-mar",
+                        "04-abr",
+                        "05-mai",
+                        "06-jun",
+                        "07-jul",
+                        "08-ago",
+                        "09-set",
+                        "10-out",
+                        "11-nov",
+                        "12-dez"
+                      ]
                     }
                   },
                   "axis": {
@@ -2200,37 +2815,67 @@
               "frame": {
                 "title": "Divulgação salta em dezembro, mês de recesso",
                 "showTitle": true,
-                "description": "Sem filtros: R$ 11,0 mi em dezembro, 33% acima da média de jan-nov (R$ 8,3 mi). Valor líquido de divulgação por mês",
+                "description": "Sem filtros: R$ 11,0 mi em dezembro, 33% acima da média de jan–nov (R$ 8,3 mi). Valor líquido de divulgação por mês",
                 "showDescription": true
               }
             }
           },
           "position": {
-            "x": 0,
-            "y": 6,
-            "width": 7,
+            "x": 6,
+            "y": 12,
+            "width": 6,
             "height": 6
           }
         },
         {
           "widget": {
-            "name": "numeros_3",
+            "name": "bloco_glosa",
             "multilineTextboxSpec": {
               "lines": [
-                "#### Outros números de 2025 (sem filtros)\n",
-                "- **R$ 1,0 mi glosados** (não reembolsados) em 9.859 documentos\n",
-                "- **19% dos documentos de combustível** emitidos em sábado ou domingo (R$ 3,7 mi)\n",
-                "- **R$ 8,1 mi de escritório pagos a pessoas físicas** (CPF), em geral aluguel\n",
-                "- **Facebook/Meta e Google: R$ 3,3 mi**, de 150 deputados; o grosso da divulgação vai para agências\n",
-                "- **Uma papelaria atende 274 deputados** de 21 partidos"
+                "## R$ 1,0 mi\n",
+                "glosados (não reembolsados) pela Câmara, em 9.859 documentos · Brasil, 2025"
               ]
             }
           },
           "position": {
-            "x": 7,
-            "y": 6,
-            "width": 5,
-            "height": 6
+            "x": 0,
+            "y": 18,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "bloco_cpf",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## R$ 8,1 mi\n",
+                "de manutenção de escritório pagos a pessoas físicas (CPF), em geral aluguel · Brasil, 2025"
+              ]
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 18,
+            "width": 4,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "bloco_bigtech",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## R$ 3,3 mi\n",
+                "para Facebook/Meta e Google: o grosso da divulgação vai para agências · Brasil, 2025"
+              ]
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 18,
+            "width": 4,
+            "height": 2
           }
         },
         {
@@ -2256,16 +2901,8 @@
                       "expression": "`fornecedor`"
                     },
                     {
-                      "name": "tipo",
-                      "expression": "`tipo`"
-                    },
-                    {
                       "name": "valor_fmt",
                       "expression": "`valor_fmt`"
-                    },
-                    {
-                      "name": "total_fmt",
-                      "expression": "`total_fmt`"
                     },
                     {
                       "name": "pct_fmt",
@@ -2293,16 +2930,8 @@
                     "displayName": "Maior fornecedor"
                   },
                   {
-                    "fieldName": "tipo",
-                    "displayName": "Tipo principal"
-                  },
-                  {
                     "fieldName": "valor_fmt",
                     "displayName": "Valor com o fornecedor"
-                  },
-                  {
-                    "fieldName": "total_fmt",
-                    "displayName": "Total do deputado"
                   },
                   {
                     "fieldName": "pct_fmt",
@@ -2311,7 +2940,7 @@
                 ]
               },
               "frame": {
-                "title": "Em 36% dos deputados, um só fornecedor leva 30% ou mais do gasto",
+                "title": "Quem mais depende de um só fornecedor",
                 "showTitle": true,
                 "description": "Maior fornecedor de cada deputado com R$ 100 mil ou mais no ano, do mais concentrado para o menos",
                 "showDescription": true
@@ -2320,9 +2949,9 @@
           },
           "position": {
             "x": 0,
-            "y": 12,
+            "y": 20,
             "width": 12,
-            "height": 9
+            "height": 7
           }
         }
       ]
