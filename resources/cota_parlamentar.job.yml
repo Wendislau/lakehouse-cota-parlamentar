@@ -1,0 +1,15 @@
+resources:
+  jobs:
+    cota_parlamentar:
+      name: cota-parlamentar-lakehouse
+      description: "Raio-X da Cota Parlamentar: Landing -> Bronze -> Silver -> Gold (serverless)."
+      max_concurrent_runs: 1
+      parameters:
+        - name: ano
+          default: "2025"
+      tasks:
+        - task_key: extract
+          notebook_task:
+            notebook_path: ../src/01_extract.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
