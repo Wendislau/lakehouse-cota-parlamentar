@@ -190,4 +190,4 @@ ranking | nome_parlamentar      | sigla_partido | sigla_uf | valor_liquido_total
 
 ![Run do Job verde](job_run_verde.png)
 
-*Print do run 806330766534840 no Databricks, com as 4 tasks verdes (a ser adicionado).*
+*Run 806330766534840 no Databricks: `extract` (34 s) → `bronze` (13 s) → `silver` (27 s) → `gold` (38 s), todas Succeeded, em serverless. Total: 1 min 54 s.*
