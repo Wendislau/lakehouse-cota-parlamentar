@@ -191,6 +191,20 @@ silver_valor | silver_qtd | g1_valor     | g1_qtd | g2_valor     | g2_qtd | g3_v
 `assert_true` sobre os três pares (valor e quantidade): OK. Linhas sem partido: 937 (lideranças).
 Linhas sem UF: 0.
 
+### Gold do painel: `gasto_detalhado`
+
+Acrescentada para os filtros do painel AI/BI (mês × partido × UF × tipo × deputado × fornecedor).
+O notebook ganhou o 4º par na conferência (`ok_detalhado`). Run `87258994496435`: 4/4 tasks verdes.
+
+```
+linhas | valor_liquido_total | qtd_lancamentos
+123870 | 240353645.33        | 209097
+```
+
+Soma igual à Silver (R$ 240.353.645,33 · 209.097 lançamentos). Consultas do painel conferidas por SQL:
+sem filtro, total R$ 240.353.645,33, 562 deputados e 22.253 fornecedores distintos. Com UF = RR:
+R$ 4.482.657,54, 1.952 lançamentos, 8 deputados e média de R$ 560.332,19 por deputado.
+
 ### Top 5 de cada Gold
 
 `gasto_partido_uf_mes`:

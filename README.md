@@ -24,6 +24,8 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
   (R$ 16,4 + 6,1 + 4,7 mi).
 - **Os 5 maiores gastos individuais são da Região Norte** (RR, AC e RO), em torno de R$ 600 mil cada.
   A cota é maior nesses estados, porque o teto inclui o custo das passagens até Brasília.
+  Na média por deputado, AC (R$ 564 mil) e RR (R$ 560 mil) lideram, mas o AP, também do Norte,
+  tem a menor média do país (R$ 290 mil): teto maior não garante gasto maior.
 
 ## Painel no Databricks
 
