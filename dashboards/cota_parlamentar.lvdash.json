@@ -6,6 +6,7 @@
       "queryLines": [
         "SELECT\n",
         "  make_date(ano, mes, 1) AS competencia,\n",
+        "  concat(lpad(CAST(mes AS STRING), 2, '0'), '-', element_at(array('jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'), mes)) AS mes_rotulo,\n",
         "  CASE WHEN sigla_partido = 'SEM PARTIDO' THEN 'Lideranças' ELSE sigla_uf END AS uf,\n",
         "  CASE WHEN sigla_partido = 'SEM PARTIDO' THEN 'Lideranças' ELSE sigla_partido END AS partido,\n",
         "  CASE\n",
@@ -68,6 +69,7 @@
       "queryLines": [
         "SELECT\n",
         "  make_date(ano, mes, 1) AS competencia,\n",
+        "  concat(lpad(CAST(mes AS STRING), 2, '0'), '-', element_at(array('jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'), mes)) AS mes_rotulo,\n",
         "  CASE WHEN sigla_partido = 'SEM PARTIDO' THEN 'Lideranças' ELSE sigla_uf END AS uf,\n",
         "  CASE WHEN sigla_partido = 'SEM PARTIDO' THEN 'Lideranças' ELSE sigla_partido END AS partido,\n",
         "  CASE\n",
@@ -706,7 +708,7 @@
             "name": "manchete_1",
             "multilineTextboxSpec": {
               "lines": [
-                "**42% vai para divulgação:** R$ 102,1 mi, o dobro da locação de veículos"
+                "**No ano todo: 42% vai para divulgação:** R$ 102,1 mi, o dobro da locação de veículos"
               ]
             }
           },
@@ -722,7 +724,7 @@
             "name": "manchete_2",
             "multilineTextboxSpec": {
               "lines": [
-                "**Passagens:** TAM, GOL e Azul somam R$ 27 mi"
+                "**No ano todo:** TAM, GOL e Azul somam R$ 27 mi"
               ]
             }
           },
@@ -738,7 +740,7 @@
             "name": "manchete_3",
             "multilineTextboxSpec": {
               "lines": [
-                "**Top 5 deputados são do Norte**, onde o teto da cota é maior"
+                "**No ano todo: top 5 deputados são do Norte**, onde o teto da cota é maior"
               ]
             }
           },
@@ -850,9 +852,9 @@
                 }
               },
               "frame": {
-                "title": "Divulgação concentra 42% do gasto",
+                "title": "Divulgação concentra 42% do gasto no ano",
                 "showTitle": true,
-                "description": "Valor líquido pelos 8 maiores tipos de despesa; os demais em Outros",
+                "description": "Sem filtros: 42% do total. Valor líquido pelos 8 maiores tipos de despesa; os demais em Outros",
                 "showDescription": true
               }
             }
@@ -875,8 +877,8 @@
                   "disaggregated": false,
                   "fields": [
                     {
-                      "name": "competencia",
-                      "expression": "`competencia`"
+                      "name": "mes_rotulo",
+                      "expression": "`mes_rotulo`"
                     },
                     {
                       "name": "soma_valor",
@@ -891,9 +893,12 @@
               "widgetType": "area",
               "encodings": {
                 "x": {
-                  "fieldName": "competencia",
+                  "fieldName": "mes_rotulo",
                   "scale": {
-                    "type": "temporal"
+                    "type": "categorical",
+                    "sort": {
+                      "by": "natural-order"
+                    }
                   },
                   "axis": {
                     "hideTitle": true
@@ -924,9 +929,9 @@
                 ]
               },
               "frame": {
-                "title": "Gasto mensal entre R$ 18 mi e R$ 23 mi",
+                "title": "Gasto mensal entre R$ 18 mi e R$ 23 mi no ano",
                 "showTitle": true,
-                "description": "Valor líquido por mês de competência. Pico em julho: R$ 22,9 mi",
+                "description": "Sem filtros: pico em julho, R$ 22,9 mi. Valor líquido por mês de competência",
                 "showDescription": true
               }
             }
@@ -1039,7 +1044,7 @@
               "frame": {
                 "title": "PL e PT somam um terço do gasto",
                 "showTitle": true,
-                "description": "Valor líquido dos 10 maiores partidos no ano; os demais em Outros (lideranças fora)",
+                "description": "Sem filtros: PL + PT = 32% do total. Valor líquido dos 10 maiores partidos no ano; os demais em Outros (lideranças fora)",
                 "showDescription": true
               }
             }
@@ -1139,7 +1144,7 @@
               "frame": {
                 "title": "AC e RR lideram o gasto médio por deputado; AP, também do Norte, é o último",
                 "showTitle": true,
-                "description": "Valor líquido dividido pelos deputados com gasto na UF",
+                "description": "Sem filtros: AC R$ 564 mil, RR R$ 560 mil, AP R$ 290 mil. Valor líquido dividido pelos deputados com gasto na UF",
                 "showDescription": true
               }
             }
