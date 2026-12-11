@@ -1748,7 +1748,7 @@
                   "fields": [
                     {
                       "name": "pct_redondo",
-                      "expression": "100 * SUM(`valor_redondo`) / SUM(`valor`)"
+                      "expression": "SUM(`valor_redondo`) / SUM(`valor`)"
                     }
                   ]
                 }
@@ -1761,10 +1761,9 @@
                 "value": {
                   "fieldName": "pct_redondo",
                   "format": {
-                    "type": "number-plain",
-                    "abbreviation": "none",
+                    "type": "number-percent",
                     "decimalPlaces": {
-                      "type": "exact",
+                      "type": "max",
                       "places": 0
                     }
                   }
@@ -1987,11 +1986,11 @@
             "name": "numeros_3",
             "multilineTextboxSpec": {
               "lines": [
-                "#### Outros números de 2025 (sem filtros)",
-                "- **R$ 1,0 mi glosados** (não reembolsados) em 9.859 documentos",
-                "- **19% dos documentos de combustível** emitidos em sábado ou domingo (R$ 3,7 mi)",
-                "- **R$ 8,1 mi de escritório pagos a pessoas físicas** (CPF), em geral aluguel",
-                "- **Facebook/Meta e Google: R$ 3,3 mi**, de 150 deputados; o grosso da divulgação vai para agências",
+                "#### Outros números de 2025 (sem filtros)\n",
+                "- **R$ 1,0 mi glosados** (não reembolsados) em 9.859 documentos\n",
+                "- **19% dos documentos de combustível** emitidos em sábado ou domingo (R$ 3,7 mi)\n",
+                "- **R$ 8,1 mi de escritório pagos a pessoas físicas** (CPF), em geral aluguel\n",
+                "- **Facebook/Meta e Google: R$ 3,3 mi**, de 150 deputados; o grosso da divulgação vai para agências\n",
                 "- **Uma papelaria atende 274 deputados** de 21 partidos"
               ]
             }
