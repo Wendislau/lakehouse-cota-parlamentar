@@ -45,8 +45,8 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
 
 *Painel AI/BI "Raio-X da Cota Parlamentar · Painel", versionado no bundle
 ([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)) e publicado
-sobre as tabelas Gold. Filtros de UF, partido, tipo de despesa e mês valem para todos os
-indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados;
+sobre as tabelas Gold. Filtros de UF, partido, deputado, tipo de despesa e mês valem para todos os
+indicadores e gráficos; os títulos são neutros e os números do país ficam nos subtítulos ("Brasil:"). A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados;
 a terceira, os pontos de atenção.*
 
 ---
@@ -391,7 +391,9 @@ O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e o
 
 ![Painel: fornecedores e deputados, filtrado por Combustíveis, PE, PL e um deputado](docs/evidencias/dashboard_fornecedores_deputados.png)
 
-![Painel: pontos de atenção, com divulgação por mês, valores redondos e concentração por fornecedor](docs/evidencias/dashboard_pontos_atencao.png)
+![Painel: pontos de atenção, sem filtros](docs/evidencias/dashboard_pontos_atencao.png)
+
+![Painel: pontos de atenção filtrado por uma deputada: os números e gráficos seguem a seleção](docs/evidencias/dashboard_pontos_atencao_deputado.png)
 
 - Replay do Job com a API como fonte (run `467518396127990`), as 4 tasks verdes:
 
