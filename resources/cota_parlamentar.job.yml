@@ -13,3 +13,11 @@ resources:
             notebook_path: ../src/01_extract.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
+
+        - task_key: bronze
+          depends_on:
+            - task_key: extract
+          notebook_task:
+            notebook_path: ../src/02_bronze.py
+            base_parameters:
+              ano: "{{job.parameters.ano}}"
