@@ -27,6 +27,18 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
   Na média por deputado, RR (R$ 621 mil) e AC (R$ 615 mil) lideram, mas o AP, também do Norte,
   tem a menor média do país (R$ 317 mil): teto maior não garante gasto maior.
 
+**Pontos de atenção** (padrões, não irregularidades; página 3 do painel):
+
+- **A divulgação salta em dezembro:** R$ 11,0 mi, 33% acima da média de janeiro a novembro
+  (R$ 8,3 mi), num mês de recesso em que o gasto total não sobe.
+- **58% da divulgação está em valores redondos**, múltiplos exatos de R$ 1.000 (R$ 59,2 mi), padrão de
+  contrato mensal fixo com agência.
+- **Em 200 dos 562 deputados (36%), um só fornecedor leva 30% ou mais do gasto anual.** Entre os
+  deputados com R$ 100 mil ou mais no ano, a concentração chega a 91%.
+- **As big techs recebem pouco:** Facebook/Meta e Google somam R$ 3,3 mi; o grosso da divulgação vai
+  para agências. Outros números: R$ 1,0 mi glosados; 19% dos documentos de combustível emitidos no
+  fim de semana; R$ 8,1 mi de escritório pagos a pessoas físicas.
+
 ## Painel no Databricks
 
 ![Painel AI/BI da cota parlamentar: indicadores, gasto por tipo, por mês, por partido e por UF](docs/evidencias/dashboard_visao_geral.png)
@@ -34,7 +46,8 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
 *Painel AI/BI "Raio-X da Cota Parlamentar · Painel", versionado no bundle
 ([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)) e publicado
 sobre as tabelas Gold. Filtros de UF, partido, tipo de despesa e mês valem para todos os
-indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados.*
+indicadores e gráficos. A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados;
+a terceira, os pontos de atenção.*
 
 ---
 
@@ -185,6 +198,8 @@ Catálogo **`camara_api`** (parâmetro `catalogo`):
 | 🥇 Gold | `gold.fornecedores_por_tipo` | Delta | fornecedores por tipo de despesa, com ranking | 22.516 |
 | 🥇 Gold | `gold.ranking_deputados` | Delta | ranking anual de deputados | 562 |
 | 🥇 Gold | `gold.gasto_detalhado` | Delta | base do painel: mês × partido × UF × tipo × deputado × fornecedor | 127.651 |
+| 🥇 Gold | `gold.concentracao_fornecedor` | Delta | deputado × fornecedor, com % do gasto anual do deputado | 44.340 |
+| 🥇 Gold | `gold.divulgacao_mensal` | Delta | divulgação por mês, partido e UF, com a parte em valores redondos | 2.491 |
 
 Todas as tabelas Silver e Gold têm `COMMENT` na tabela e em **todas** as colunas.
 
@@ -301,6 +316,8 @@ não corta top N, para que a soma bata com a Silver. Quem consome filtra `rankin
 | Σ `fornecedores_por_tipo` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
 | Σ `ranking_deputados` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
 | Σ `gasto_detalhado` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
+| Σ `concentracao_fornecedor` × Silver | R$ 264.174.220,35 · 235.681 | R$ 264.174.220,35 · 235.681 | ✔ |
+| Σ `divulgacao_mensal` × Silver (só divulgação) | R$ 101.871.227,10 | R$ 101.871.227,10 | ✔ |
 
 As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
 As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
@@ -369,6 +386,8 @@ O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e o
 ![Painel: partidos e gasto médio por deputado por UF](docs/evidencias/dashboard_partidos_uf.png)
 
 ![Painel: fornecedores e deputados, filtrado por Combustíveis e PE](docs/evidencias/dashboard_fornecedores_deputados.png)
+
+![Painel: pontos de atenção, com divulgação por mês, valores redondos e concentração por fornecedor](docs/evidencias/dashboard_pontos_atencao.png)
 
 - Replay do Job com a API como fonte (run `467518396127990`), as 4 tasks verdes:
 
