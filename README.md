@@ -370,7 +370,7 @@ O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e o
 
 ![Painel: fornecedores e deputados, filtrado por Combustíveis e PE](docs/evidencias/dashboard_fornecedores_deputados.png)
 
-- Run completo do Job, com as 4 tasks verdes:
+- Replay do Job com a API como fonte (run `467518396127990`), as 4 tasks verdes:
 
 ![Run do Job verde](docs/evidencias/job_run_verde.png)
 
