@@ -2,6 +2,7 @@
 
 **Lakehouse no Databricks com a API REST de Dados Abertos da Câmara dos Deputados: da API paginada aos KPIs, com contrato, qualidade e conferência em cada camada.**
 
+[![CI](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/workflows/ci.yml/badge.svg?branch=develop)](https://github.com/Wendislau/lakehouse-cota-parlamentar/actions/workflows/ci.yml)
 ![Databricks](https://img.shields.io/badge/Databricks-Free%20Edition-FF3621?logo=databricks&logoColor=white)
 ![Delta Lake](https://img.shields.io/badge/Delta%20Lake-Unity%20Catalog-00ADD4?logo=delta&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-PySpark-3776AB?logo=python&logoColor=white)
@@ -10,7 +11,7 @@
 > **Como os deputados usam a cota parlamentar: em que tipos de despesa, com quais fornecedores
 > e como isso varia por partido e por UF ao longo do ano?**
 
-[Painel](#painel-no-databricks) · [A fonte](#a-fonte-api-rest-paginada) · [Arquitetura](#arquitetura) · [Decisões](#decisões) · [Conferências](#conferências) · [Execuções](#execuções-no-databricks) · [Como rodar](#como-rodar) · [Evidências](#evidências)
+[Painel](#painel-no-databricks) · [A fonte](#a-fonte-api-rest-paginada) · [Arquitetura](#arquitetura) · [Decisões](#decisões) · [Conferências](#conferências) · [Qualidade de código](#qualidade-de-código) · [Execuções](#execuções-no-databricks) · [Como rodar](#como-rodar) · [Evidências](#evidências)
 
 ## O que os dados mostram (2025)
 
@@ -171,10 +172,15 @@ lakehouse-cota-parlamentar/
 ├── dashboards/
 │   └── cota_parlamentar.lvdash.json  # definição do painel (datasets e widgets)
 ├── src/
+│   ├── cota_lib.py                   # lógica pura (paginação, hash, sinal, chave), coberta pelos testes
 │   ├── 01_extract.py                 # API paginada → landing (JSON Lines por mês, versionado por hash) + conferência
 │   ├── 02_bronze.py                  # Auto Loader → {catalogo}.bronze.cota_raw
 │   ├── 03_silver.py                  # tipagem, sinal, data quality, MERGE → {catalogo}.silver.despesas
 │   └── 04_gold.sql                   # KPIs + conferência Σ Gold = Σ Silver
+├── tests/
+│   └── test_cota_lib.py              # pytest: lógica pura, sem rede e sem Spark
+├── .github/workflows/ci.yml          # ruff + pytest + gitleaks a cada push e PR
+├── pyproject.toml                    # configuração do ruff e do pytest
 └── docs/
     ├── arquitetura.md                # diagrama da arquitetura
     └── evidencias/
@@ -326,6 +332,32 @@ não corta top N, para que a soma bata com a Silver. Quem consome filtra `rankin
 As conferências são `assert` no código: se alguma falhar, a task falha e o Job fica vermelho.
 As saídas completas estão em [`docs/evidencias/conferencias.md`](docs/evidencias/conferencias.md).
 
+## Qualidade de código
+
+Duas camadas de verificação:
+
+| Onde | O que roda | Quando |
+|---|---|---|
+| GitHub Actions ([`ci.yml`](.github/workflows/ci.yml)) | `ruff check` e `ruff format --check` (lint e formatação) | a cada push e PR em `develop` e `main` |
+| GitHub Actions | `pytest`: testes da lógica pura, sem rede e sem Spark ([`tests/`](tests/test_cota_lib.py)) | idem |
+| GitHub Actions | `gitleaks`: varredura de segredos em todo o histórico do Git | idem |
+| Databricks Job | data quality R1–R4 e as conferências entre camadas (`assert`) | a cada execução do Job |
+
+A lógica pura fica em [`src/cota_lib.py`](src/cota_lib.py): paginação seguindo `next`, legislaturas
+do ano, ordenação e hash da landing, sinal do `valorLiquido`, campos da chave, valores redondos,
+faixas de concentração e dia da semana. Os notebooks `01_extract` e `03_silver` importam dela, e os
+testes cobrem cada função: por exemplo, a paginação contra uma API simulada (inclusive com
+`X-Total-Count` divergente) e a inversão de sinal por tipo de despesa.
+
+O `databricks bundle validate` **não** roda no CI: exigiria um token do Databricks guardado como
+secret no GitHub, e o projeto não mantém credenciais fora do perfil local da CLI. Ele roda localmente
+antes de cada deploy.
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check . && pytest
+```
+
 ## Execuções no Databricks
 
 Execuções do Job `Raio-X da Cota Parlamentar · Lakehouse` com a API como fonte, em 11/12/2026,
@@ -403,8 +435,6 @@ O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e o
 
 - **Partido na data da despesa**: cruzar com o histórico de filiação do deputado
   (`/deputados/{id}/historico`) em vez de usar o último status.
-- **Testes unitários e CI**: extrair a lógica pura (paginação, hash da landing, chave, sinal, regras
-  de DQ) para um módulo Python e rodar `ruff` e `pytest` no GitHub Actions a cada push.
 - **Specs com critérios de aceite** por camada, ligando cada critério a um teste ou a uma execução.
 - **Reprodução sem Databricks**: exportar as Golds para CSV e versionar um script que refaça os KPIs localmente.
 - **Mais anos**: rodar o Job com `ano=2023` e `ano=2024` para comparar a evolução entre legislaturas.

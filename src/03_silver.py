@@ -76,8 +76,15 @@ print(f"Ano: {ano}\nOrigem: {BRONZE}\nDestino: {SILVER}")
 
 # COMMAND ----------
 
+import os
+import sys
+
 from pyspark.sql import functions as F
 from pyspark.sql.window import Window
+
+# Regra do sinal e campos da chave vêm de src/cota_lib.py, cobertos pelos testes de tests/.
+sys.path.insert(0, os.path.abspath("."))
+from cota_lib import CAMPOS_CHAVE, TIPOS_SINAL_DIRETO  # noqa: E402
 
 
 def txt(coluna):
@@ -97,9 +104,6 @@ def ts(coluna):
     return F.expr(f"try_to_timestamp(nullif(trim({coluna}), ''))")
 
 
-# Tipos em que a API já publica o valor líquido com o sinal certo
-TIPOS_SINAL_DIRETO = ["PASSAGEM AÉREA - SIGEPA", "PASSAGEM AÉREA - RPA",
-                      "PASSAGEM AÉREA - MISSÃO OFICIAL", "COMPLEMENTAÇÃO DO AUXÍLIO-MORADIA"]
 
 bronze_ano = spark.table(BRONZE).where(F.col("source_file").contains(f"/ano={ano}/"))
 total_bronze = bronze_ano.count()
@@ -134,8 +138,7 @@ tipada = bronze_ano.select(
 )
 
 # Chave técnica: hash dos 11 campos já normalizados (nulo vira string vazia para não anular o hash)
-campos_chave = ["id_deputado", "id_documento", "num_documento", "parcela", "mes", "lote", "valor_documento",
-                "valor_liquido_api", "data_emissao", "tipo_despesa", "cnpj_cpf_fornecedor"]
+campos_chave = list(CAMPOS_CHAVE)
 tipada = tipada.withColumn(
     "chave_despesa",
     F.sha2(F.concat_ws("||", *[F.coalesce(F.col(c).cast("string"), F.lit("")) for c in campos_chave]), 256),
