@@ -143,7 +143,7 @@
         "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
         "      ELSE initcap(lower(regexp_replace(tipo_despesa, '\\\\.$', '')))\n",
         "    END AS tipo,\n",
-        "  ranking_no_tipo AS posicao,\n",
+        "  CAST(row_number() OVER (PARTITION BY tipo_despesa ORDER BY valor_liquido_total DESC, fornecedor, cnpj_cpf_fornecedor) AS INT) AS posicao,\n",
         "  initcap(lower(fornecedor)) AS fornecedor,\n",
         "  CASE length(cnpj_cpf_fornecedor)\n",
         "      WHEN 14 THEN regexp_replace(cnpj_cpf_fornecedor, '^(\\\\d{2})(\\\\d{3})(\\\\d{3})(\\\\d{4})(\\\\d{2})$', '$1.$2.$3/$4-$5')\n",
@@ -154,23 +154,45 @@
         "  concat(translate(format_number(100 * valor_liquido_total / SUM(valor_liquido_total) OVER (PARTITION BY tipo_despesa), 1), '.', ','), '%') AS pct_tipo,\n",
         "  valor_liquido_total AS valor\n",
         "FROM gold.fornecedores_por_tipo\n",
-        "QUALIFY ranking_no_tipo <= 10\n",
+        "QUALIFY posicao <= 10\n",
         "ORDER BY valor_liquido_total DESC\n"
       ]
     },
     {
       "name": "deputados",
-      "displayName": "Ranking de deputados",
+      "displayName": "Ranking de deputados por tipo de despesa",
       "queryLines": [
-        "SELECT ranking AS posicao, nome_parlamentar AS deputado,\n",
-        "  sigla_uf AS uf, sigla_partido AS partido,\n",
-        "  concat(sigla_partido, '-', sigla_uf) AS partido_uf,\n",
-        "  translate(format_number(qtd_lancamentos, 0), ',', '.') AS lancamentos,\n",
-        "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
-        "  valor_liquido_total AS valor\n",
-        "FROM gold.ranking_deputados\n",
-        "WHERE sigla_partido <> 'SEM PARTIDO'\n",
-        "ORDER BY valor_liquido_total DESC\n"
+        "SELECT tipo,\n",
+        "  CAST(row_number() OVER (PARTITION BY tipo ORDER BY valor DESC, deputado) AS INT) AS posicao,\n",
+        "  posicao_total,\n",
+        "  deputado, uf, partido,\n",
+        "  concat(partido, '-', uf) AS partido_uf,\n",
+        "  translate(format_number(lancamentos, 0), ',', '.') AS lancamentos,\n",
+        "  concat('R$ ', translate(format_number(valor, 2), ',.', '.,')) AS valor_fmt,\n",
+        "  valor\n",
+        "FROM (\n",
+        "  SELECT CASE\n",
+        "      WHEN tipo_despesa LIKE 'DIVULGA%'                       THEN 'Divulgação'\n",
+        "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE VEÍC%' THEN 'Locação de veículos'\n",
+        "      WHEN tipo_despesa LIKE 'MANUTENÇÃO DE ESCRIT%'          THEN 'Escritório'\n",
+        "      WHEN tipo_despesa = 'PASSAGEM AÉREA - SIGEPA'            THEN 'Passagens aéreas (SIGEPA)'\n",
+        "      WHEN tipo_despesa LIKE 'COMBUST%'                       THEN 'Combustíveis'\n",
+        "      WHEN tipo_despesa LIKE 'HOSPEDAGEM%'                    THEN 'Hospedagem'\n",
+        "      WHEN tipo_despesa = 'TELEFONIA'                          THEN 'Telefonia'\n",
+        "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
+        "      ELSE initcap(lower(regexp_replace(tipo_despesa, '\\\\.$', '')))\n",
+        "    END AS tipo,\n",
+        "    id_deputado,\n",
+        "    max(nome_parlamentar) AS deputado,\n",
+        "    max(sigla_uf) AS uf,\n",
+        "    max(sigla_partido) AS partido,\n",
+        "    sum(qtd_lancamentos) AS lancamentos,\n",
+        "    sum(valor_liquido_total) AS valor\n",
+        "  FROM gold.gasto_detalhado\n",
+        "  WHERE sigla_partido <> 'SEM PARTIDO'\n",
+        "  GROUP BY 1, 2\n",
+        ") JOIN (SELECT id_deputado, ranking AS posicao_total FROM gold.ranking_deputados) USING (id_deputado)\n",
+        "ORDER BY valor DESC\n"
       ]
     },
     {
@@ -1227,7 +1249,7 @@
             "name": "fonte_2",
             "multilineTextboxSpec": {
               "lines": [
-                "O tipo filtra os fornecedores; UF e partido filtram os deputados"
+                "O tipo filtra as duas tabelas; UF e partido filtram os deputados"
               ]
             }
           },
@@ -1254,6 +1276,19 @@
                     }
                   ]
                 }
+              },
+              {
+                "name": "filtro_tipo_fornecedores_deputados",
+                "query": {
+                  "datasetName": "deputados",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "tipo",
+                      "expression": "`tipo`"
+                    }
+                  ]
+                }
               }
             ],
             "spec": {
@@ -1265,6 +1300,11 @@
                     "fieldName": "tipo",
                     "displayName": "Tipo de despesa",
                     "queryName": "filtro_tipo_fornecedores_fornecedores"
+                  },
+                  {
+                    "fieldName": "tipo",
+                    "displayName": "Tipo de despesa",
+                    "queryName": "filtro_tipo_fornecedores_deputados"
                   }
                 ]
               },
@@ -1486,12 +1526,20 @@
                       "expression": "`partido_uf`"
                     },
                     {
+                      "name": "tipo",
+                      "expression": "`tipo`"
+                    },
+                    {
                       "name": "lancamentos",
                       "expression": "`lancamentos`"
                     },
                     {
                       "name": "valor_fmt",
                       "expression": "`valor_fmt`"
+                    },
+                    {
+                      "name": "posicao_total",
+                      "expression": "`posicao_total`"
                     }
                   ]
                 }
@@ -1504,7 +1552,7 @@
                 "columns": [
                   {
                     "fieldName": "posicao",
-                    "displayName": "#"
+                    "displayName": "# no tipo"
                   },
                   {
                     "fieldName": "deputado",
@@ -1515,19 +1563,27 @@
                     "displayName": "Partido-UF"
                   },
                   {
+                    "fieldName": "tipo",
+                    "displayName": "Tipo"
+                  },
+                  {
                     "fieldName": "lancamentos",
                     "displayName": "Lançamentos"
                   },
                   {
                     "fieldName": "valor_fmt",
-                    "displayName": "Valor no ano"
+                    "displayName": "Valor no tipo"
+                  },
+                  {
+                    "fieldName": "posicao_total",
+                    "displayName": "Posição no ano (todos os tipos)"
                   }
                 ]
               },
               "frame": {
-                "title": "Os 5 maiores gastos são de deputados do Norte",
+                "title": "Ranking de deputados no tipo selecionado",
                 "showTitle": true,
-                "description": "Ranking anual. O teto mensal da cota é maior nos estados longe de Brasília, porque inclui as passagens",
+                "description": "Sem filtros, no gasto total, os 5 maiores são de deputados do Norte (RR e AC). # no tipo = posição nacional dentro do tipo; com All, uma linha por deputado e tipo",
                 "showDescription": true
               }
             }
