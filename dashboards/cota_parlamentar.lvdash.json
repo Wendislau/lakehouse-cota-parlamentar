@@ -129,10 +129,21 @@
     },
     {
       "name": "fornecedores",
-      "displayName": "Top 10 fornecedores por tipo",
+      "displayName": "Fornecedores pagos pelos deputados (fornecedor × deputado × tipo)",
       "queryLines": [
-        "SELECT\n",
-        "  CASE\n",
+        "SELECT tipo, uf, partido,\n",
+        "  concat(partido, '-', uf) AS partido_uf,\n",
+        "  deputado,\n",
+        "  initcap(lower(coalesce(f.fornecedor, 'Não informado'))) AS fornecedor,\n",
+        "  CASE length(g.cnpj)\n",
+        "      WHEN 14 THEN regexp_replace(g.cnpj, '^(\\\\d{2})(\\\\d{3})(\\\\d{3})(\\\\d{4})(\\\\d{2})$', '$1.$2.$3/$4-$5')\n",
+        "      WHEN 11 THEN regexp_replace(g.cnpj, '^(\\\\d{3})(\\\\d{3})(\\\\d{3})(\\\\d{2})$', '$1.$2.$3-$4')\n",
+        "      ELSE g.cnpj END AS documento,\n",
+        "  translate(format_number(lancamentos, 0), ',', '.') AS lancamentos,\n",
+        "  concat('R$ ', translate(format_number(valor, 2), ',.', '.,')) AS valor_fmt,\n",
+        "  valor\n",
+        "FROM (\n",
+        "  SELECT CASE\n",
         "      WHEN tipo_despesa LIKE 'DIVULGA%'                       THEN 'Divulgação'\n",
         "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE VEÍC%' THEN 'Locação de veículos'\n",
         "      WHEN tipo_despesa LIKE 'MANUTENÇÃO DE ESCRIT%'          THEN 'Escritório'\n",
@@ -143,19 +154,21 @@
         "      WHEN tipo_despesa LIKE 'LOCAÇÃO OU FRETAMENTO DE AERON%' THEN 'Locação de aeronaves'\n",
         "      ELSE initcap(lower(regexp_replace(tipo_despesa, '\\\\.$', '')))\n",
         "    END AS tipo,\n",
-        "  CAST(row_number() OVER (PARTITION BY tipo_despesa ORDER BY valor_liquido_total DESC, fornecedor, cnpj_cpf_fornecedor) AS INT) AS posicao,\n",
-        "  initcap(lower(fornecedor)) AS fornecedor,\n",
-        "  CASE length(cnpj_cpf_fornecedor)\n",
-        "      WHEN 14 THEN regexp_replace(cnpj_cpf_fornecedor, '^(\\\\d{2})(\\\\d{3})(\\\\d{3})(\\\\d{4})(\\\\d{2})$', '$1.$2.$3/$4-$5')\n",
-        "      WHEN 11 THEN regexp_replace(cnpj_cpf_fornecedor, '^(\\\\d{3})(\\\\d{3})(\\\\d{3})(\\\\d{2})$', '$1.$2.$3-$4')\n",
-        "      ELSE cnpj_cpf_fornecedor END AS documento,\n",
-        "  translate(format_number(qtd_lancamentos, 0), ',', '.') AS lancamentos,\n",
-        "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
-        "  concat(translate(format_number(100 * valor_liquido_total / SUM(valor_liquido_total) OVER (PARTITION BY tipo_despesa), 1), '.', ','), '%') AS pct_tipo,\n",
-        "  valor_liquido_total AS valor\n",
-        "FROM gold.fornecedores_por_tipo\n",
-        "QUALIFY posicao <= 10\n",
-        "ORDER BY valor_liquido_total DESC\n"
+        "    tipo_despesa,\n",
+        "    id_deputado,\n",
+        "    cnpj_cpf_fornecedor AS cnpj,\n",
+        "    max(nome_parlamentar) AS deputado,\n",
+        "    max(sigla_uf) AS uf,\n",
+        "    max(sigla_partido) AS partido,\n",
+        "    sum(qtd_lancamentos) AS lancamentos,\n",
+        "    sum(valor_liquido_total) AS valor\n",
+        "  FROM gold.gasto_detalhado\n",
+        "  WHERE sigla_partido <> 'SEM PARTIDO'\n",
+        "  GROUP BY 1, 2, 3, 4\n",
+        ") g\n",
+        "LEFT JOIN (SELECT DISTINCT tipo_despesa, cnpj_cpf_fornecedor, fornecedor FROM gold.fornecedores_por_tipo) f\n",
+        "  ON f.tipo_despesa = g.tipo_despesa AND f.cnpj_cpf_fornecedor <=> g.cnpj\n",
+        "ORDER BY valor DESC\n"
       ]
     },
     {
@@ -1249,7 +1262,7 @@
             "name": "fonte_2",
             "multilineTextboxSpec": {
               "lines": [
-                "O tipo filtra as duas tabelas; UF e partido filtram só os deputados (fornecedores = Brasil todo)"
+                "Os 3 filtros valem para as duas tabelas"
               ]
             }
           },
@@ -1338,6 +1351,19 @@
             "name": "filtro_uf_deputados",
             "queries": [
               {
+                "name": "filtro_uf_deputados_fornecedores",
+                "query": {
+                  "datasetName": "fornecedores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
+              },
+              {
                 "name": "filtro_uf_deputados_deputados",
                 "query": {
                   "datasetName": "deputados",
@@ -1356,6 +1382,11 @@
               "widgetType": "filter-multi-select",
               "encodings": {
                 "fields": [
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF do deputado",
+                    "queryName": "filtro_uf_deputados_fornecedores"
+                  },
                   {
                     "fieldName": "uf",
                     "displayName": "UF do deputado",
@@ -1381,6 +1412,19 @@
             "name": "filtro_partido_deputados",
             "queries": [
               {
+                "name": "filtro_partido_deputados_fornecedores",
+                "query": {
+                  "datasetName": "fornecedores",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
+              },
+              {
                 "name": "filtro_partido_deputados_deputados",
                 "query": {
                   "datasetName": "deputados",
@@ -1399,6 +1443,11 @@
               "widgetType": "filter-multi-select",
               "encodings": {
                 "fields": [
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido do deputado",
+                    "queryName": "filtro_partido_deputados_fornecedores"
+                  },
                   {
                     "fieldName": "partido",
                     "displayName": "Partido do deputado",
@@ -1430,10 +1479,6 @@
                   "disaggregated": true,
                   "fields": [
                     {
-                      "name": "posicao",
-                      "expression": "`posicao`"
-                    },
-                    {
                       "name": "fornecedor",
                       "expression": "`fornecedor`"
                     },
@@ -1442,16 +1487,20 @@
                       "expression": "`documento`"
                     },
                     {
+                      "name": "deputado",
+                      "expression": "`deputado`"
+                    },
+                    {
+                      "name": "partido_uf",
+                      "expression": "`partido_uf`"
+                    },
+                    {
                       "name": "lancamentos",
                       "expression": "`lancamentos`"
                     },
                     {
                       "name": "valor_fmt",
                       "expression": "`valor_fmt`"
-                    },
-                    {
-                      "name": "pct_tipo",
-                      "expression": "`pct_tipo`"
                     }
                   ]
                 }
@@ -1463,10 +1512,6 @@
               "encodings": {
                 "columns": [
                   {
-                    "fieldName": "posicao",
-                    "displayName": "#"
-                  },
-                  {
                     "fieldName": "fornecedor",
                     "displayName": "Fornecedor"
                   },
@@ -1475,23 +1520,27 @@
                     "displayName": "CNPJ/CPF"
                   },
                   {
+                    "fieldName": "deputado",
+                    "displayName": "Deputado"
+                  },
+                  {
+                    "fieldName": "partido_uf",
+                    "displayName": "Partido-UF"
+                  },
+                  {
                     "fieldName": "lancamentos",
                     "displayName": "Lançamentos"
                   },
                   {
                     "fieldName": "valor_fmt",
                     "displayName": "Valor"
-                  },
-                  {
-                    "fieldName": "pct_tipo",
-                    "displayName": "% do tipo"
                   }
                 ]
               },
               "frame": {
-                "title": "Top 10 fornecedores do tipo no Brasil todo",
+                "title": "Fornecedores pagos pelos deputados da seleção",
                 "showTitle": true,
-                "description": "Só o tipo filtra esta tabela: valores e lançamentos somam todos os deputados do país, de qualquer UF e partido. % do tipo = participação no total nacional do tipo",
+                "description": "Uma linha por fornecedor e deputado, do maior valor para o menor. A soma da tabela é igual à da tabela de deputados",
                 "showDescription": true
               }
             }
