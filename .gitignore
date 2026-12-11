@@ -1,3 +1,4 @@
+<<<<<<< Updated upstream
 # Databricks Asset Bundles (estado local de deploy)
 .databricks/
 
@@ -8,3 +9,8 @@ __pycache__/
 
 # Sistema
 .DS_Store
+=======
+.databricks/
+__pycache__/
+.DS_Store
+>>>>>>> Stashed changes
