@@ -234,10 +234,7 @@
       "displayName": "Lançamentos de divulgação em valores redondos, por valor exato",
       "queryLines": [
         "SELECT\n",
-        "  CASE WHEN valor_lancamento IN (1000, 2000, 3000, 5000, 10000, 6000, 4000, 8000, 15000, 7000)\n",
-        "       THEN concat('R$ ', translate(format_number(valor_lancamento, 0), ',', '.')) ELSE 'Outros redondos' END AS valor_rotulo,\n",
-        "  CASE WHEN valor_lancamento = 1000 THEN 'Destaque'\n",
-        "       WHEN valor_lancamento IN (1000, 2000, 3000, 5000, 10000, 6000, 4000, 8000, 15000, 7000) THEN 'Demais' ELSE 'Outros' END AS cor_valor,\n",
+        "  concat('R$ ', translate(format_number(valor_lancamento, 0), ',', '.')) AS valor_rotulo,\n",
         "  sigla_uf AS uf,\n",
         "  sigla_partido AS partido,\n",
         "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
@@ -253,6 +250,7 @@
         "SELECT id_deputado, sigla_uf AS uf, sigla_partido AS partido,\n",
         "  concat(nome_parlamentar, ' (', sigla_partido, '-', sigla_uf, ')') AS deputado_filtro,\n",
         "  CASE WHEN pct_do_deputado >= 0.3 THEN id_deputado END AS id_concentrado,\n",
+        "  pct_do_deputado AS pct,\n",
         "  concat(CAST(least(floor(pct_do_deputado * 10), 9) * 10 AS INT), '–', CAST(least(floor(pct_do_deputado * 10), 9) * 10 + 10 AS INT), '%') AS faixa,\n",
         "  CASE WHEN pct_do_deputado >= 0.3 THEN '30% ou mais' ELSE 'Abaixo de 30%' END AS cor_faixa\n",
         "FROM gold.concentracao_fornecedor\n",
@@ -321,7 +319,7 @@
             "name": "fonte",
             "multilineTextboxSpec": {
               "lines": [
-                "Fonte: API REST de Dados Abertos da Câmara (CEAP) · valores líquidos · títulos e manchetes descrevem 2025 sem filtros"
+                "Fonte: API REST de Dados Abertos da Câmara (CEAP) · valores líquidos · as manchetes e as frases \"Brasil, sem filtros\" descrevem o país todo"
               ]
             }
           },
@@ -1033,9 +1031,9 @@
                 }
               },
               "frame": {
-                "title": "Divulgação concentra 39% do gasto no ano",
+                "title": "Gasto por tipo de despesa",
                 "showTitle": true,
-                "description": "Sem filtros: 39% do total. Valor líquido pelos 8 maiores tipos de despesa; os demais em Outros",
+                "description": "Valor líquido pelos 8 maiores tipos; os demais em Outros. Brasil, sem filtros: divulgação é 39% do total",
                 "showDescription": true
               }
             }
@@ -1110,9 +1108,9 @@
                 ]
               },
               "frame": {
-                "title": "Gasto mensal entre R$ 18 mi e R$ 24 mi no ano",
+                "title": "Gasto por mês",
                 "showTitle": true,
-                "description": "Sem filtros: pico em outubro, R$ 23,8 mi. Valor líquido por mês de competência",
+                "description": "Valor líquido por mês de competência. Brasil, sem filtros: entre R$ 18 mi e R$ 24 mi, pico em outubro (R$ 23,8 mi)",
                 "showDescription": true
               }
             }
@@ -1223,9 +1221,9 @@
                 }
               },
               "frame": {
-                "title": "PL e PT somam um terço do gasto",
+                "title": "Gasto por partido",
                 "showTitle": true,
-                "description": "Sem filtros: PL + PT = 32% do total. Valor líquido dos 10 maiores partidos no ano; os demais em Outros",
+                "description": "Valor líquido dos 10 maiores partidos no ano; os demais em Outros. Brasil, sem filtros: PL + PT = 32% do total",
                 "showDescription": true
               }
             }
@@ -1323,9 +1321,9 @@
                 }
               },
               "frame": {
-                "title": "RR e AC lideram o gasto médio por deputado; AP, também do Norte, é o último",
+                "title": "Gasto médio por deputado, por UF",
                 "showTitle": true,
-                "description": "Sem filtros: RR R$ 621 mil, AC R$ 615 mil, AP R$ 317 mil. Valor líquido dividido pelos deputados com gasto na UF",
+                "description": "Valor líquido dividido pelos deputados com gasto na UF. Brasil, sem filtros: RR R$ 621 mil e AC R$ 615 mil lideram; AP, também do Norte, é o último (R$ 317 mil)",
                 "showDescription": true
               }
             }
@@ -1836,7 +1834,7 @@
             "name": "aviso_3",
             "multilineTextboxSpec": {
               "lines": [
-                "**Pontos de atenção, não irregularidades:** os dados mostram padrões, não ilegalidade"
+                "**Pontos de atenção, não irregularidades.** Os números grandes e os gráficos seguem os filtros; as frases \"Brasil:\" e os 3 blocos de baixo descrevem o país todo"
               ]
             }
           },
@@ -2226,9 +2224,9 @@
                 }
               },
               "frame": {
-                "title": "De cada R$ 10 em divulgação, R$ 6 são valores redondos",
+                "title": "Divulgação em valores redondos (múltiplos de R$ 1.000)",
                 "showTitle": true,
-                "description": "% do valor em múltiplos exatos de R$ 1.000, típico de contrato fixo (sem filtros: 58%)",
+                "description": "Brasil: 58%, de cada R$ 10, R$ 6",
                 "showDescription": true
               }
             }
@@ -2251,8 +2249,8 @@
                   "disaggregated": false,
                   "fields": [
                     {
-                      "name": "pct_concentrados",
-                      "expression": "COUNT(DISTINCT `id_concentrado`) / COUNT(DISTINCT `id_deputado`)"
+                      "name": "pct_maior",
+                      "expression": "AVG(`pct`)"
                     }
                   ]
                 }
@@ -2263,7 +2261,7 @@
               "widgetType": "counter",
               "encodings": {
                 "value": {
-                  "fieldName": "pct_concentrados",
+                  "fieldName": "pct_maior",
                   "format": {
                     "type": "number-percent",
                     "decimalPlaces": {
@@ -2274,9 +2272,9 @@
                 }
               },
               "frame": {
-                "title": "1 em cada 3 deputados depende de um único fornecedor",
+                "title": "Gasto no maior fornecedor (média por deputado)",
                 "showTitle": true,
-                "description": "% dos deputados cujo maior fornecedor leva 30% ou mais do gasto (sem filtros: 200 de 562)",
+                "description": "Com 1 deputado, é a % dele. Brasil: média 30%; 1 em cada 3 deputados passa de 30%",
                 "showDescription": true
               }
             }
@@ -2322,9 +2320,9 @@
                 }
               },
               "frame": {
-                "title": "1 em cada 5 notas de combustível é de sábado ou domingo",
+                "title": "Notas de combustível de sábado ou domingo",
                 "showTitle": true,
-                "description": "% das notas de combustível emitidas no fim de semana (sem filtros: 19%)",
+                "description": "Brasil: 19%, 1 em cada 5",
                 "showDescription": true
               }
             }
@@ -2372,9 +2370,9 @@
                 }
               },
               "frame": {
-                "title": "Dezembro: R$ 2,7 mi a mais em divulgação que a média do ano",
+                "title": "Divulgação de dezembro acima da média jan–nov",
                 "showTitle": true,
-                "description": "Dezembro menos a média mensal de jan–nov (sem filtros: R$ 11,0 mi contra R$ 8,3 mi)",
+                "description": "Brasil: R$ 2,7 mi a mais (R$ 11,0 mi contra R$ 8,3 mi)",
                 "showDescription": true
               }
             }
@@ -2401,10 +2399,6 @@
                       "expression": "`valor_rotulo`"
                     },
                     {
-                      "name": "cor_valor",
-                      "expression": "`cor_valor`"
-                    },
-                    {
                       "name": "contagem",
                       "expression": "SUM(`lancamentos`)"
                     }
@@ -2417,31 +2411,6 @@
               "widgetType": "bar",
               "encodings": {
                 "x": {
-                  "fieldName": "valor_rotulo",
-                  "scale": {
-                    "type": "categorical",
-                    "sort": {
-                      "by": "custom-order",
-                      "orderedValues": [
-                        "R$ 1.000",
-                        "R$ 2.000",
-                        "R$ 3.000",
-                        "R$ 5.000",
-                        "R$ 10.000",
-                        "R$ 6.000",
-                        "R$ 4.000",
-                        "R$ 8.000",
-                        "R$ 15.000",
-                        "R$ 7.000",
-                        "Outros redondos"
-                      ]
-                    }
-                  },
-                  "axis": {
-                    "hideTitle": true
-                  }
-                },
-                "y": {
                   "fieldName": "contagem",
                   "scale": {
                     "type": "quantitative"
@@ -2458,27 +2427,16 @@
                     "hideTitle": true
                   }
                 },
-                "color": {
-                  "fieldName": "cor_valor",
+                "y": {
+                  "fieldName": "valor_rotulo",
                   "scale": {
                     "type": "categorical",
-                    "mappings": [
-                      {
-                        "value": "Destaque",
-                        "color": "#e76624"
-                      },
-                      {
-                        "value": "Demais",
-                        "color": "#338ced"
-                      },
-                      {
-                        "value": "Outros",
-                        "color": "#8a8a8a"
-                      }
-                    ]
+                    "sort": {
+                      "by": "x-reversed"
+                    }
                   },
-                  "legend": {
-                    "hide": true
+                  "axis": {
+                    "hideTitle": true
                   }
                 },
                 "label": {
@@ -2486,10 +2444,15 @@
                 }
               },
               "frame": {
-                "title": "R$ 1.000 é o valor que mais se repete na divulgação: 1.449 notas",
+                "title": "Valores redondos mais repetidos na divulgação",
                 "showTitle": true,
-                "description": "Sem filtros: 45% das notas de divulgação são múltiplos exatos de R$ 1.000. Quantidade de notas por valor exato",
+                "description": "Notas por valor exato, do mais repetido ao menos, dentro da seleção. Brasil: R$ 1.000 lidera (1.449 notas); 45% das notas de divulgação são múltiplos de R$ 1.000",
                 "showDescription": true
+              },
+              "mark": {
+                "colors": [
+                  "#338ced"
+                ]
               }
             }
           },
@@ -2497,7 +2460,7 @@
             "x": 0,
             "y": 6,
             "width": 6,
-            "height": 6
+            "height": 9
           }
         },
         {
@@ -2595,9 +2558,9 @@
                 }
               },
               "frame": {
-                "title": "200 deputados concentram 30% ou mais num só fornecedor",
+                "title": "Deputados pela % do gasto no maior fornecedor",
                 "showTitle": true,
-                "description": "Deputados pela % do gasto anual que vai para o maior fornecedor; laranja = 30% ou mais",
+                "description": "Laranja = 30% ou mais. Brasil: 200 deputados nas faixas laranja, 12 acima de 90%",
                 "showDescription": true
               }
             }
@@ -2606,7 +2569,7 @@
             "x": 6,
             "y": 6,
             "width": 6,
-            "height": 6
+            "height": 9
           }
         },
         {
@@ -2701,16 +2664,16 @@
                 }
               },
               "frame": {
-                "title": "19% das notas de combustível são de sábado ou domingo",
+                "title": "Notas de combustível por dia da semana",
                 "showTitle": true,
-                "description": "Quantidade de notas de combustível pelo dia da semana da emissão; laranja = fim de semana",
+                "description": "Dia da emissão; laranja = fim de semana. Brasil: 19% no sábado ou domingo",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 0,
-            "y": 12,
+            "y": 15,
             "width": 6,
             "height": 6
           }
@@ -2813,16 +2776,16 @@
                 }
               },
               "frame": {
-                "title": "Divulgação salta em dezembro, mês de recesso",
+                "title": "Divulgação por mês (dezembro em laranja)",
                 "showTitle": true,
-                "description": "Sem filtros: R$ 11,0 mi em dezembro, 33% acima da média de jan–nov (R$ 8,3 mi). Valor líquido de divulgação por mês",
+                "description": "Valor líquido por mês. Brasil: dezembro, mês de recesso, tem R$ 11,0 mi, 33% acima da média jan–nov (R$ 8,3 mi)",
                 "showDescription": true
               }
             }
           },
           "position": {
             "x": 6,
-            "y": 12,
+            "y": 15,
             "width": 6,
             "height": 6
           }
@@ -2839,7 +2802,7 @@
           },
           "position": {
             "x": 0,
-            "y": 18,
+            "y": 21,
             "width": 4,
             "height": 2
           }
@@ -2856,7 +2819,7 @@
           },
           "position": {
             "x": 4,
-            "y": 18,
+            "y": 21,
             "width": 4,
             "height": 2
           }
@@ -2873,7 +2836,7 @@
           },
           "position": {
             "x": 8,
-            "y": 18,
+            "y": 21,
             "width": 4,
             "height": 2
           }
@@ -2940,7 +2903,7 @@
                 ]
               },
               "frame": {
-                "title": "Quem mais depende de um só fornecedor",
+                "title": "Dependência do maior fornecedor, por deputado",
                 "showTitle": true,
                 "description": "Maior fornecedor de cada deputado com R$ 100 mil ou mais no ano, do mais concentrado para o menos",
                 "showDescription": true
@@ -2949,7 +2912,7 @@
           },
           "position": {
             "x": 0,
-            "y": 20,
+            "y": 23,
             "width": 12,
             "height": 7
           }
