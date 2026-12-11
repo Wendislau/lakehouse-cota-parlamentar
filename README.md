@@ -113,7 +113,7 @@ lakehouse-cota-parlamentar/
 ├── resources/
 │   └── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetro ano, tags, schedule pausado
 ├── src/
-│   ├── 01_extract.py                 # fonte → landing (JSON Lines por mês) + conferência
+│   ├── 01_extract.py                 # fonte → landing (JSON Lines por mês, versionado por hash) + conferência
 │   ├── 02_bronze.py                  # Auto Loader → camara.bronze.cota_raw
 │   ├── 03_silver.py                  # tipagem, data quality, MERGE → camara.silver.despesas
 │   └── 04_gold.sql                   # KPIs + conferência Σ Gold = Σ Silver
@@ -130,7 +130,7 @@ Catálogo **`camara`**:
 
 | Camada | Objeto | Tipo | Conteúdo | Linhas (2025) |
 |---|---|---|---|---|
-| Landing | `camara.bronze.landing` → `cota/ano={ano}/mes={MM}/cota_{ano}_{MM}.json` | Volume | arquivo da Câmara em JSON Lines, intacto | 209.097 (12 arquivos) |
+| Landing | `camara.bronze.landing` → `cota/ano={ano}/mes={MM}/cota_{ano}_{MM}[_{carimbo}_{hash8}].json` | Volume | arquivo da Câmara em JSON Lines, intacto, novo arquivo só quando o conteúdo muda | 209.097 (12 arquivos) |
 | Landing | `camara.bronze.checkpoints` → `cota/ano={ano}` | Volume | checkpoint e schema do Auto Loader | n/a |
 | 🥉 Bronze | `camara.bronze.cota_raw` | Delta | registros crus (tudo string) + `ingest_at`, `source_file`, `_rescued_data` | 209.097 |
 | 🥈 Silver | `camara.silver.despesas` | Delta | 1 linha = 1 lançamento, 35 colunas tipadas e comentadas, flags de DQ | 209.097 |
@@ -156,10 +156,13 @@ de documento) de um deputado, como a Câmara publica. Estornos são lançamentos
 | idem + `lote` | 6.195 |
 | idem + `lote, ressarcimento` | 6.195 |
 | idem + `lote, numeroSubCota, cnpjCPF` | 6.162 |
-| **idem + `valorLiquido, lote`** | **0** |
+| (A) `numeroDeputadoID, idDocumento, numero, parcela, mes, valorDocumento, lote` | 70 |
+| (A) + `numeroSubCota` | 49 |
+| (A) + `numeroSubCota, restituicao` | 0, mas usa coluna de versão |
+| **`numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`** | **0** |
 
-Um mesmo documento pode ter vários lançamentos que só se distinguem pelo valor. São quase sempre
-bilhetes de passagem aérea com emissão e estorno:
+Um mesmo documento pode ter vários lançamentos que só se distinguem pelo valor. Na maioria dos
+casos, são bilhetes de passagem aérea com emissão e estorno:
 
 | Bilhete | Lançamentos |
 |---|---|
@@ -167,12 +170,41 @@ bilhetes de passagem aérea com emissão e estorno:
 | `9572243430410` (BSB/JPA) | +1.717,42 e −1.717,42 |
 | `BFBWSI` (BSB/CGH) | +494,83 e −3,34 (estorno parcial) |
 
-A chave adotada é `numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`,
-gravada como `chave_despesa = sha2-256(...)`.
+Trocar `valorLiquido` por `valorDocumento` resolve os estornos, mas sobram 70 documentos com duas
+linhas cada. Neles, a correção não altera o lançamento original: ela vira um **lançamento novo**.
 
-**Versão.** As colunas que podem mudar num mesmo lançamento são `valor_glosa`,
-`valor_restituicao` e `data_pagamento_restituicao`, além das flags de DQ. O `MERGE` só faz
-`UPDATE` quando alguma delas muda, com comparação null-safe `<=>`.
+| Documento | Linha 1 | Linha 2 |
+|---|---|---|
+| Fatura Claro `7869356` (R$ 705,92) | 309,68 em MANUTENÇÃO DE ESCRITÓRIO | 396,24 em TELEFONIA (mesma fatura dividida em 2 subcotas) |
+| Sem Parar `7871492` (R$ 176,37) | reembolso de 176,37 | líquido 0, restituição de 20,00 |
+| Locadora JMX `7875368` (R$ 8.100) | reembolso de 8.100 | líquido 0, restituição integral de 8.100 |
+
+A única combinação sem `valorLiquido` que fica única inclui `restituicao`, que é justamente uma
+coluna de versão. Com ela na chave, uma restituição nunca seria detectada como mudança. Por isso
+essa opção foi descartada.
+
+**Conclusão:** a fonte funciona como um **livro-caixa**. Estornos, divisões de subcota e
+restituições são publicados como lançamentos novos, e por isso `valor_liquido` faz parte da
+identidade do lançamento. A chave adotada é
+`numeroDeputadoID, idDocumento, numero, parcela, mes, valorLiquido, lote`, gravada como
+`chave_despesa = sha2-256(...)`.
+
+**Versão.** As colunas de versão cobrem as correções feitas no **próprio** lançamento:
+`valor_glosa`, `valor_restituicao` e `data_pagamento_restituicao`, além das flags de DQ. O
+`MERGE` só faz `UPDATE` quando alguma delas muda, com comparação null-safe `<=>`.
+
+**Landing versionada por conteúdo.** O `01_extract` calcula o sha256 do conteúdo de cada mês. Se
+já existe na pasta um arquivo com o mesmo hash, nada é gravado. Se o conteúdo mudou, grava um
+**novo** arquivo `cota_{ano}_{MM}_{yyyyMMddHHmmss}_{hash8}.json`, sem sobrescrever o anterior.
+Motivo: o Auto Loader (`cloudFiles.allowOverwrites = false`, o padrão) ignora arquivo sobrescrito,
+então uma republicação da Câmara nunca chegaria à Bronze. Com um arquivo novo, ela chega: a
+Silver deduplica pela chave, mantendo o maior `ingest_at`, e o `MERGE` atualiza só o que mudou.
+A conferência Fonte = Landing usa o arquivo **vigente** de cada mês, aquele cujo hash bate com a fonte.
+
+**Bronze em tabela única.** O recorte é o `ano`. Dele derivam a pasta da landing
+(`cota/ano={ano}`), o checkpoint do Auto Loader (`checkpoints/cota/ano={ano}`) e o filtro aplicado
+na Silver e na Gold. Todos os anos vão para `camara.bronze.cota_raw`: uma tabela por ano
+fragmentaria a Bronze sem ganho, e a rastreabilidade fica na coluna `source_file`.
 
 **Escopo.** Entram todos os tipos de despesa, sem filtro. As 7.841 linhas de TELEFONIA com
 `idDocumento = 0` também entram, porque são lançamentos legítimos (ramais).
@@ -185,7 +217,7 @@ abatem o gasto do grupo em que caem.
 
 **Auto Loader com `availableNow`.** A Bronze lê a landing em modo streaming incremental e para
 quando não há mais arquivos novos. O checkpoint garante que reexecutar não duplica: em todas as execuções
-seguintes à primeira (11 até agora), a Bronze gravou 0 linhas.
+seguintes à primeira (13 até agora), a Bronze gravou 0 linhas.
 
 **Data quality, avaliada antes do MERGE:**
 
@@ -213,6 +245,7 @@ partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`
 |---|---|---|---|
 | Landing × Fonte | 209.097 | 209.097 | ✔ |
 | Bronze × Landing | 209.097 | 209.097 | ✔ |
+| Landing na reexecução (mesmo conteúdo) | 0 arquivos novos | 0 arquivos novos | ✔ |
 | Bronze na 2ª execução (checkpoint) | +0 linhas | +0 linhas | ✔ |
 | Silver × Bronze deduplicada (0 descartes) | 209.097 | 209.097 | ✔ |
 | MERGE na 1ª execução | 209.097 inseridas | 209.097 inseridas, 0 atualizadas | ✔ |

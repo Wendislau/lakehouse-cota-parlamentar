@@ -28,6 +28,24 @@ Landing: 209,097
 OK: Fonte = Landing
 ```
 
+### Landing versionada por conteúdo: reexecução com o mesmo conteúdo
+
+Runs 819240013381159 e 79198660256782, as duas primeiras após a mudança. O hash de cada mês bate
+com o arquivo já existente, então nada é gravado:
+
+```
+mes=01:  13,999 registros · sem mudança     → cota_2025_01.json
+mes=02:  20,494 registros · sem mudança     → cota_2025_02.json
+...
+mes=12:  10,796 registros · sem mudança     → cota_2025_12.json
+Arquivos novos nesta execução: 0
+Fonte:   209,097
+Landing: 209,097 (arquivos vigentes de 12 meses)
+OK: Fonte = Landing
+```
+
+Nas duas execuções: 0 arquivos novos, Bronze com 209.097 linhas e MERGE com 0 linhas afetadas.
+
 ## 2. Landing → Bronze (`02_bronze`)
 
 ```
@@ -63,7 +81,29 @@ bronze  | arquivos | primeira_ingestao        | ultima_ingestao
 | idem + `lote` | 6.195 | 12.534 |
 | idem + `lote, ressarcimento` | 6.195 | 12.534 |
 | idem + `lote, numeroSubCota, cnpjCPF` | 6.162 | 12.468 |
-| **idem + `valorLiquido, lote`** (adotada) | **0** | **0** |
+| (A) `numeroDeputadoID, idDocumento, numero, parcela, mes, valorDocumento, lote` | 70 | 140 |
+| (A) + `ressarcimento` | 70 | 140 |
+| (A) sem `lote` | 70 | 140 |
+| (A) + `numeroSubCota` | 49 | 98 |
+| (A) + `numeroSubCota, restituicao` (usa coluna de versão: descartada) | 0 | 0 |
+| **idem 5 campos + `valorLiquido, lote`** (adotada) | **0** | **0** |
+
+Nos 70 grupos de (A), os pares sempre diferem em `valorLiquido`: 49 são lançamento + restituição
+e 21 são o mesmo documento dividido entre duas subcotas. Nenhum par é idêntico nas colunas de valor.
+
+```
+idDocumento | valorDocumento | valorGlosa | valorLiquido | restituicao | descricao
+7869356     | 705.92         | 0          | 309.68       |             | MANUTENÇÃO DE ESCRITÓRIO DE APOIO À ATIVIDADE
+7869356     | 705.92         | 0          | 396.24       |             | TELEFONIA
+7871492     | 176.37         | 0          | 176.37       |             | SERVIÇO DE TÁXI, PEDÁGIO E ESTACIONAMENTO
+7871492     | 176.37         | 0          | 0            | 20.0        | SERVIÇO DE TÁXI, PEDÁGIO E ESTACIONAMENTO
+7875368     | 8100           | 0          | 8100         |             | LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES
+7875368     | 8100           | 0          | 0            | 8100.0      | LOCAÇÃO OU FRETAMENTO DE VEÍCULOS AUTOMOTORES
+```
+
+Consistência dos valores (209.097 linhas): `valorGlosa` ≠ 0 em 9.879 linhas, vazio em 835;
+`valorLiquido` ≠ `valorDocumento − valorGlosa` em 1.109 linhas (auxílio-moradia e restituições);
+`restituicao` preenchida em 886 linhas.
 
 Linhas com `idDocumento = 0`: 7.841 (todas TELEFONIA). Linhas com `idDocumento` nulo: 1.
 
