@@ -46,6 +46,32 @@ OK: Fonte = Landing
 
 Nas duas execuções: 0 arquivos novos, Bronze com 209.097 linhas e MERGE com 0 linhas afetadas.
 
+### Landing × API REST paginada (`camara.bronze.conferencia_api`, run 457029192198590)
+
+`/deputados`: 513 deputados em 6 páginas. Amostra: os 10 primeiros por id presentes no arquivo.
+Despesas por deputado com `itens=100`, seguindo `next`: 53 páginas no total, 42,5 s.
+
+```
+id_api | nome              | uf | pags | x_total | api | landing | casados | so_api_guid | so_api_outros | so_landing | soma_doc_api | soma_doc_landing | liq_invertido | ok
+62881  | Danilo Forte      | CE | 6    | 506     | 506 | 445     | 445     | 61          | 0             | 0          | 484529.91    | 484529.91        | 386           | true
+66385  | Julio Arcoverde   | PI | 4    | 318     | 318 | 195     | 195     | 123         | 0             | 0          | 424598.55    | 424598.55        | 69            | true
+66828  | Fausto Pinato     | SP | 4    | 381     | 381 | 365     | 365     | 16          | 0             | 0          | 502962.96    | 502962.96        | 332           | true
+69871  | Bacelar           | BA | 3    | 253     | 253 | 223     | 223     | 30          | 0             | 0          | 539160.39    | 539160.79        | 161           | true
+72442  | Felipe Carreras   | PE | 7    | 661     | 661 | 554     | 554     | 107         | 0             | 0          | 473663.64    | 473663.64        | 403           | true
+73433  | Arlindo Chinaglia | SP | 5    | 434     | 434 | 405     | 405     | 29          | 0             | 0          | 459654.99    | 459654.99        | 372           | true
+73441  | Celso Russomanno  | SP | 9    | 832     | 832 | 653     | 653     | 179         | 0             | 0          | 264564.75    | 264564.75        | 470           | true
+73486  | Pompeo de Mattos  | RS | 9    | 839     | 839 | 813     | 813     | 26          | 0             | 0          | 597951.49    | 597951.49        | 772           | true
+73579  | Alberto Fraga     | DF | 1    | 83      | 83  | 71      | 71      | 12          | 0             | 0          | 434984.09    | 434984.09        | 52            | true
+73604  | Rui Falcão        | SP | 5    | 418     | 418 | 360     | 360     | 58          | 0             | 0          | 445386.02    | 445386.02        | 300           | true
+```
+
+- Todos os 4.084 documentos da Landing existem na API, com o mesmo `valorDocumento`. A diferença de
+  R$ 0,40 no Bacelar vem do arredondamento do arquivo (ex.: 11186.75 na API, 11186.8 no arquivo, em 8 documentos).
+- 641 documentos só na API têm id em formato GUID (ex.: `7BB3D7CE-…`, lote 0). Nos casos inspecionados
+  (Alberto Fraga, 12 de 12) são passagens do SIGEPA que o arquivo anual não traz.
+- Em 3.317 dos 4.084 casados, a API devolve o `valorLiquido` com sinal trocado em relação ao arquivo
+  (documento de R$ 190, líquido -190). Por isso a comparação usa `valorDocumento`.
+
 ## 2. Landing → Bronze (`02_bronze`)
 
 ```

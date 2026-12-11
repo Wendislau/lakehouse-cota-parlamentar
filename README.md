@@ -66,6 +66,30 @@ no perfil local da CLI (`~/.databrickscfg`), e o estado de deploy (`.databricks/
 O arquivo anual traz o ano inteiro, lideranças incluídas, numa só requisição. A Landing guarda cada
 versão pelo hash do conteúdo, então uma nova publicação do arquivo é detectada sem paginar nada.
 
+**A API paginada entra como conferência.** Depois de gravar a Landing, o `01_extract` lista
+`/deputados` (513, em 6 páginas de 100), pega os 10 primeiros por id que aparecem no arquivo e baixa
+as despesas de cada um em `/deputados/{id}/despesas?ano={ano}&itens=100`, seguindo o link `next`
+(53 páginas, ~43 s). Os documentos são casados por id e parcela, e o resultado fica em
+`camara.bronze.conferencia_api`. Run `457029192198590`:
+
+| Medida (10 deputados) | Resultado |
+|---|---:|
+| Documentos da Landing encontrados na API | 4.084 de 4.084 |
+| Σ `valorDocumento` dos casados, API × Landing | iguais (até R$ 0,40 de arredondamento em 1 deputado) |
+| `X-Total-Count` = itens recebidos | 10 de 10 |
+| Documentos só na API com id numérico | 0 |
+| Documentos só na API com id GUID | 641 |
+| Casados com `valorLiquido` de sinal invertido na API | 3.317 |
+
+Duas diferenças foram investigadas antes de escrever o assert:
+- **Documentos com id em formato GUID** existem só na API. Nas amostras inspecionadas são passagens do
+  SIGEPA, com lote 0, e o arquivo anual não as traz. Ficam contadas à parte.
+- **O `valorLiquido` vem com sinal trocado na API** em boa parte dos documentos (ex.: documento de
+  R$ 190, líquido -190). Por isso a conferência compara `valorDocumento`.
+
+O assert reprova se faltar na API algum documento da Landing, se a API tiver documento numérico
+ausente do arquivo, ou se o valor divergir além do arredondamento.
+
 ## Arquitetura
 
 ```mermaid
@@ -289,6 +313,7 @@ partido são das lideranças (937 linhas, UF `NA`) e aparecem como `SEM PARTIDO`
 | Conferência | Esperado | Obtido | |
 |---|---|---|---|
 | Landing × Fonte | 209.097 | 209.097 | ✔ |
+| Landing × API REST paginada (10 deputados) | todo documento da Landing na API | 4.084 de 4.084 | ✔ |
 | Bronze × Landing | 209.097 | 209.097 | ✔ |
 | Landing na reexecução (mesmo conteúdo) | 0 arquivos novos | 0 arquivos novos | ✔ |
 | Bronze na 2ª execução (checkpoint) | +0 linhas | +0 linhas | ✔ |
