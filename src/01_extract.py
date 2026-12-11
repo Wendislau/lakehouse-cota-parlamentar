@@ -28,11 +28,18 @@ dbutils.widgets.text("catalogo", "camara_api", "Catálogo")
 ano = int(dbutils.widgets.get("ano"))
 CATALOGO = dbutils.widgets.get("catalogo")
 
+import os
+import sys
+
+# A lógica pura (paginação, legislaturas, ordenação e hash da landing) fica em src/cota_lib.py,
+# coberta pelos testes de tests/. O notebook roda na própria pasta src/.
+sys.path.insert(0, os.path.abspath("."))
+from cota_lib import conteudo_mes, legislaturas, paginar as paginar_api, sha256_hex  # noqa: E402
+
 API = "https://dadosabertos.camara.leg.br/api/v2"
 # Legislaturas que cobrem o ano: cada uma dura 4 anos e começa em fevereiro (a 57ª em 2023).
 # No ano de troca (2023, 2027, ...), janeiro ainda pertence à legislatura anterior.
-_leg = 57 + (ano - 2023) // 4
-LEGISLATURAS = [_leg - 1, _leg] if (ano - 2023) % 4 == 0 else [_leg]
+LEGISLATURAS = legislaturas(ano)
 DESTINO_ANO = f"/Volumes/{CATALOGO}/bronze/landing/cota/ano={ano}"
 print(f"Ano: {ano} · legislatura(s): {LEGISLATURAS}\nCatálogo: {CATALOGO}\nDestino: {DESTINO_ANO}")
 
@@ -59,7 +66,6 @@ spark.sql(f"CREATE VOLUME IF NOT EXISTS {CATALOGO}.bronze.checkpoints COMMENT 'C
 
 # COMMAND ----------
 
-import json
 import time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -92,15 +98,7 @@ def get_json(url: str, tentativas: int = 5, espera: int = 2):
 
 def paginar(url: str):
     """Segue o link `next` até o fim. Devolve (itens, páginas, X-Total-Count da 1ª página)."""
-    itens, paginas, total = [], 0, None
-    while url:
-        corpo, cabecalhos = get_json(url)
-        paginas += 1
-        if total is None:
-            total = int(cabecalhos.get("X-Total-Count", len(corpo["dados"])))
-        itens += corpo["dados"]
-        url = next((link["href"] for link in corpo["links"] if link["rel"] == "next"), None)
-    return itens, paginas, total
+    return paginar_api(url, get_json)
 
 # COMMAND ----------
 
@@ -187,7 +185,6 @@ total_fonte = len(registros)
 # COMMAND ----------
 
 import hashlib
-import os
 from collections import defaultdict
 from datetime import datetime, timezone
 
@@ -198,11 +195,6 @@ def sha256_arquivo(caminho: str) -> str:
         for bloco in iter(lambda: f.read(1 << 20), b""):
             h.update(bloco)
     return h.hexdigest()
-
-
-def ordem(r):
-    return (r["idDeputado"], str(r["codDocumento"]), r["parcela"] or 0, r["valorDocumento"] or 0,
-            r["dataDocumento"] or "", json.dumps(r, sort_keys=True, ensure_ascii=False))
 
 
 por_mes = defaultdict(list)
@@ -216,8 +208,8 @@ arquivos_novos = 0
 for mes, linhas in sorted(por_mes.items()):
     pasta = f"{DESTINO_ANO}/mes={mes:02d}"
     os.makedirs(pasta, exist_ok=True)
-    conteudo = "".join(json.dumps(linha, ensure_ascii=False) + "\n" for linha in sorted(linhas, key=ordem)).encode("utf-8")
-    hash_atual = hashlib.sha256(conteudo).hexdigest()
+    conteudo = conteudo_mes(linhas)
+    hash_atual = sha256_hex(conteudo)
 
     existente = next(
         (f"{pasta}/{nome}" for nome in sorted(os.listdir(pasta))

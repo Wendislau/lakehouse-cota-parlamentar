@@ -1,0 +1,25 @@
+[project]
+name = "lakehouse-cota-parlamentar"
+version = "1.0.0"
+description = "Lakehouse no Databricks com a API REST de Dados Abertos da Câmara dos Deputados (CEAP)"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+extend-exclude = [".databricks"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Notebooks do Databricks: `spark`, `dbutils` e `display` são globais do runtime, e os imports
+# ficam nas células em que são usados. Linhas longas são SQL e COMMENTs dentro de strings.
+"src/0*.py" = ["F821", "E402", "I001", "E501"]
+
+[tool.ruff.format]
+# O formatador vale para o módulo e os testes; os notebooks seguem o layout de células do Databricks.
+exclude = ["src/0*.py"]
