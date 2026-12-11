@@ -47,8 +47,9 @@ divulgação, combustível e escritório. O valor máximo mensal depende da UF d
 *Painel AI/BI "Raio-X da Cota Parlamentar · Painel", versionado no bundle
 ([`dashboards/cota_parlamentar.lvdash.json`](dashboards/cota_parlamentar.lvdash.json)) e publicado
 sobre as tabelas Gold. Filtros de UF, partido, deputado, tipo de despesa e mês valem para todos os
-indicadores e gráficos; os títulos são neutros e os números do país ficam nos subtítulos ("Brasil:"). A segunda página traz o top 10 de fornecedores por tipo e o ranking de deputados;
-a terceira, os pontos de atenção.*
+indicadores e gráficos; os títulos são neutros e os números do país ficam nos subtítulos ("Brasil:"). A segunda página traz os fornecedores pagos pelos deputados da seleção (uma linha por
+fornecedor × deputado) e o ranking de deputados no tipo de despesa escolhido, com os filtros de tipo, UF, partido e
+deputado valendo para as duas tabelas; a terceira, os pontos de atenção.*
 
 ---
 
@@ -107,6 +108,7 @@ flowchart LR
             G2["fornecedores_por_tipo"]
             G3["ranking_deputados"]
             G4["gasto_detalhado"]
+            G5["+4 Golds dos pontos de atenção<br/><i>concentração · divulgação · combustível</i>"]
             C3{{"✔ Σ Gold = Σ Silver"}}
         end
     end
@@ -127,6 +129,8 @@ flowchart LR
     G2 --> C3
     G3 --> C3
     G4 --> C3
+    S1 -- "04_gold" --> G5
+    G5 --> C3
     C3 --> BI
 
     GIT[("🐙 GitHub<br/>develop → PR → main")] -. "Git folder + bundle deploy" .-> ORQ
@@ -144,7 +148,7 @@ flowchart LR
     class L1 landing
     class B1 bronze
     class S1,MG silver
-    class G1,G2,G3,G4 gold
+    class G1,G2,G3,G4,G5 gold
     class C1,C3,DQ check
     class BI biz
     class GIT git
@@ -165,6 +169,7 @@ O agendamento diário está configurado e **pausado**.
 
 ```
 lakehouse-cota-parlamentar/
+├── LICENSE                           # licença MIT
 ├── databricks.yml                    # bundle: target dev, variáveis catalogo e warehouse do painel
 ├── resources/
 │   ├── cota_parlamentar.job.yml      # Job: 4 tasks, parâmetros ano e catalogo, tags, schedule pausado
@@ -181,6 +186,7 @@ lakehouse-cota-parlamentar/
 │   └── test_cota_lib.py              # pytest: lógica pura, sem rede e sem Spark
 ├── .github/workflows/ci.yml          # ruff + pytest + gitleaks a cada push e PR
 ├── pyproject.toml                    # configuração do ruff e do pytest
+├── requirements-dev.txt              # ruff e pytest, nas versões usadas no CI
 └── docs/
     ├── arquitetura.md                # diagrama da arquitetura
     └── evidencias/
@@ -381,19 +387,40 @@ histórico está em [`docs/evidencias/conferencias.md`](docs/evidencias/conferen
 
 ## Como rodar
 
-**Pré-requisitos:** uma conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition)
-e a [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html) (v0.2xx ou mais nova).
+Roteiro reproduzido do zero em 11/12/2026: clone limpo, catálogo novo (`camara_teste`), run
+`612099069740603` verde em 8 min 25 s, com os mesmos números (Bronze 235.725, Silver 235.681,
+Gold = Silver = R$ 264.174.220,35) e as 8 Golds criadas.
+
+**Pré-requisitos**
+
+- Uma conta no [Databricks Free Edition](https://www.databricks.com/learn/free-edition). Ele já vem com
+  o SQL Warehouse **Serverless Starter Warehouse**, que o painel usa.
+- A [Databricks CLI](https://docs.databricks.com/dev-tools/cli/install.html). O projeto foi testado com a
+  **v1.31.0**; use essa ou uma mais nova (o recurso de painel com `dataset_catalog` não existe nas versões antigas).
+- Git. Python 3.10+ só é necessário para os testes locais.
+
+**1. Autenticar e clonar**
 
 ```bash
-# 1. autenticar (abre o navegador; o token fica no ~/.databrickscfg, fora do repositório)
+# abre o navegador; o token fica no ~/.databrickscfg, fora do repositório
 databricks auth login --host https://<seu-workspace>.cloud.databricks.com --profile dev
 
-# 2. clonar
 git clone https://github.com/Wendislau/lakehouse-cota-parlamentar.git
 cd lakehouse-cota-parlamentar
 ```
 
-Em `databricks.yml`, ajuste `workspace.host` para o seu workspace. Depois:
+**2. Apontar o bundle para o seu workspace**
+
+Em `databricks.yml`, troque `targets.dev.workspace.host` pelo endereço do seu workspace. A CLI escolhe
+o perfil do `~/.databrickscfg` cujo host bate com esse endereço; se nenhum bater, o `validate` falha
+pedindo autenticação. Com mais de um perfil para o mesmo host, escolha com `-p dev` (ou
+`export DATABRICKS_CONFIG_PROFILE=dev`).
+
+Se o seu warehouse tiver outro nome, troque `Serverless Starter Warehouse` em
+`variables.warehouse_dashboard.lookup.warehouse`, no mesmo arquivo. Por ser um lookup, ele não se
+troca com `--var`.
+
+**3. Validar, publicar e rodar**
 
 ```bash
 databricks bundle validate -t dev
@@ -401,15 +428,39 @@ databricks bundle deploy   -t dev
 databricks bundle run      -t dev cota_parlamentar
 ```
 
-Para outro ano ou outro catálogo, use os parâmetros. Cada notebook também tem os widgets `ano` e
-`catalogo` para rodar isoladamente.
+O primeiro notebook cria sozinho o catálogo, os schemas `bronze`, `silver` e `gold` e os volumes. O run
+leva de 7 a 9 minutos, a maior parte na paginação da API.
+
+**4. Onde ver o resultado**
+
+O modo `development` prefixa os nomes com `[dev <seu usuário>]`:
+
+- **Job:** em *Jobs & Pipelines*, "[dev …] Raio-X da Cota Parlamentar · Lakehouse".
+- **Painel:** em *Dashboards*, "[dev …] Raio-X da Cota Parlamentar · Painel". Ele só mostra dados
+  depois do primeiro run do Job.
+
+`databricks bundle summary -t dev` mostra os links diretos dos dois.
+
+**Outro catálogo ou outro ano**
 
 ```bash
-databricks bundle run -t dev cota_parlamentar --params ano=2024
+# outro catálogo: o Job e o painel passam a usar o catálogo informado
 databricks bundle deploy -t dev --var catalogo=meu_catalogo
+databricks bundle run    -t dev cota_parlamentar --var catalogo=meu_catalogo
+
+# outro ano, só nesta execução
+databricks bundle run -t dev cota_parlamentar --params ano=2024
 ```
 
-O primeiro notebook cria o catálogo, os schemas `bronze`, `silver` e `gold` e os volumes.
+O catálogo vai no `deploy` porque o painel também depende dele. Um `deploy` sem `--var` volta ao
+padrão `camara_api`. Cada notebook também tem os widgets `ano` e `catalogo` para rodar isoladamente.
+
+**Testes locais**
+
+```bash
+pip install -r requirements-dev.txt
+ruff check . && ruff format --check . && pytest
+```
 
 ## Evidências
 
