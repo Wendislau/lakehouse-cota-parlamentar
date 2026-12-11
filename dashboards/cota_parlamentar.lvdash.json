@@ -172,6 +172,49 @@
         "WHERE sigla_partido <> 'SEM PARTIDO'\n",
         "ORDER BY valor_liquido_total DESC\n"
       ]
+    },
+    {
+      "name": "divulgacao",
+      "displayName": "Divulgação por mês, com valores redondos",
+      "queryLines": [
+        "SELECT\n",
+        "  concat(lpad(CAST(mes AS STRING), 2, '0'), '-', element_at(array('jan','fev','mar','abr','mai','jun','jul','ago','set','out','nov','dez'), mes)) AS mes_rotulo,\n",
+        "  CASE WHEN mes = 12 THEN 'Dezembro' ELSE 'Demais meses' END AS cor_mes,\n",
+        "  sigla_uf AS uf,\n",
+        "  sigla_partido AS partido,\n",
+        "  valor_liquido_total AS valor,\n",
+        "  valor_redondo\n",
+        "FROM gold.divulgacao_mensal\n"
+      ]
+    },
+    {
+      "name": "concentracao_todos",
+      "displayName": "Maior fornecedor de cada deputado (gasto positivo)",
+      "queryLines": [
+        "SELECT id_deputado, sigla_uf AS uf, sigla_partido AS partido,\n",
+        "  CASE WHEN pct_do_deputado >= 0.3 THEN id_deputado END AS id_concentrado\n",
+        "FROM gold.concentracao_fornecedor\n",
+        "WHERE ranking_no_deputado = 1 AND valor_total_deputado > 0\n"
+      ]
+    },
+    {
+      "name": "concentracao",
+      "displayName": "Concentração no maior fornecedor (deputados com R$ 100 mil ou mais no ano)",
+      "queryLines": [
+        "SELECT\n",
+        "  nome_parlamentar AS deputado,\n",
+        "  sigla_uf AS uf, sigla_partido AS partido,\n",
+        "  concat(sigla_partido, '-', sigla_uf) AS partido_uf,\n",
+        "  initcap(lower(fornecedor)) AS fornecedor,\n",
+        "  initcap(lower(regexp_replace(tipo_principal, '\\\\.$', ''))) AS tipo,\n",
+        "  concat('R$ ', translate(format_number(valor_liquido_total, 2), ',.', '.,')) AS valor_fmt,\n",
+        "  concat('R$ ', translate(format_number(valor_total_deputado, 2), ',.', '.,')) AS total_fmt,\n",
+        "  concat(translate(format_number(100 * pct_do_deputado, 1), '.', ','), '%') AS pct_fmt,\n",
+        "  pct_do_deputado AS pct\n",
+        "FROM gold.concentracao_fornecedor\n",
+        "WHERE ranking_no_deputado = 1 AND valor_total_deputado >= 100000\n",
+        "ORDER BY pct_do_deputado DESC\n"
+      ]
     }
   ],
   "pages": [
@@ -1494,6 +1537,561 @@
             "y": 10,
             "width": 12,
             "height": 10
+          }
+        }
+      ]
+    },
+    {
+      "name": "pontos_atencao",
+      "displayName": "Pontos de atenção",
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layout": [
+        {
+          "widget": {
+            "name": "cabecalho_3",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Pontos de atenção"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 8,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "aviso_3",
+            "multilineTextboxSpec": {
+              "lines": [
+                "**Pontos de atenção, não irregularidades:** os dados mostram padrões, não ilegalidade"
+              ]
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 0,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_uf_pontos",
+            "queries": [
+              {
+                "name": "filtro_uf_pontos_divulgacao",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_uf_pontos_concentracao_todos",
+                "query": {
+                  "datasetName": "concentracao_todos",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_uf_pontos_concentracao",
+                "query": {
+                  "datasetName": "concentracao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "uf",
+                      "expression": "`uf`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF",
+                    "queryName": "filtro_uf_pontos_divulgacao"
+                  },
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF",
+                    "queryName": "filtro_uf_pontos_concentracao_todos"
+                  },
+                  {
+                    "fieldName": "uf",
+                    "displayName": "UF",
+                    "queryName": "filtro_uf_pontos_concentracao"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "UF",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filtro_partido_pontos",
+            "queries": [
+              {
+                "name": "filtro_partido_pontos_divulgacao",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_partido_pontos_concentracao_todos",
+                "query": {
+                  "datasetName": "concentracao_todos",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "filtro_partido_pontos_concentracao",
+                "query": {
+                  "datasetName": "concentracao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "partido",
+                      "expression": "`partido`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido",
+                    "queryName": "filtro_partido_pontos_divulgacao"
+                  },
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido",
+                    "queryName": "filtro_partido_pontos_concentracao_todos"
+                  },
+                  {
+                    "fieldName": "partido",
+                    "displayName": "Partido",
+                    "queryName": "filtro_partido_pontos_concentracao"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Partido",
+                "showTitle": true
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 1,
+            "width": 6,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_redondo_pct",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "pct_redondo",
+                      "expression": "SUM(`valor_redondo`) / SUM(`valor`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "pct_redondo",
+                  "format": {
+                    "type": "number-percent",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "% da divulgação em valores redondos",
+                "showTitle": true,
+                "description": "Lançamentos em múltiplos exatos de R$ 1.000 (sem filtros: 58%)",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_redondo_valor",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "soma_redondo",
+                      "expression": "SUM(`valor_redondo`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "soma_redondo",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Divulgação em valores redondos",
+                "showTitle": true,
+                "description": "Soma dos lançamentos em múltiplos de R$ 1.000",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 3,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_concentrados",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "concentracao_todos",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "deputados_concentrados",
+                      "expression": "COUNT(DISTINCT `id_concentrado`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "deputados_concentrados",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "none",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    }
+                  }
+                }
+              },
+              "frame": {
+                "title": "Deputados com 30%+ num só fornecedor",
+                "showTitle": true,
+                "description": "Maior fornecedor leva 30% ou mais do gasto anual (sem filtros: 200 de 562)",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 3,
+            "width": 4,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "divulgacao_por_mes",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "divulgacao",
+                  "disaggregated": false,
+                  "fields": [
+                    {
+                      "name": "mes_rotulo",
+                      "expression": "`mes_rotulo`"
+                    },
+                    {
+                      "name": "cor_mes",
+                      "expression": "`cor_mes`"
+                    },
+                    {
+                      "name": "soma_valor",
+                      "expression": "SUM(`valor`)"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "mes_rotulo",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "natural-order"
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "y": {
+                  "fieldName": "soma_valor",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "BRL",
+                    "abbreviation": "compact",
+                    "decimalPlaces": {
+                      "type": "max",
+                      "places": 1
+                    }
+                  },
+                  "axis": {
+                    "hideTitle": true
+                  }
+                },
+                "color": {
+                  "fieldName": "cor_mes",
+                  "scale": {
+                    "type": "categorical",
+                    "mappings": [
+                      {
+                        "value": "Dezembro",
+                        "color": "#e76624"
+                      },
+                      {
+                        "value": "Demais meses",
+                        "color": "#338ced"
+                      }
+                    ]
+                  },
+                  "legend": {
+                    "hide": true
+                  }
+                },
+                "label": {
+                  "show": false
+                }
+              },
+              "frame": {
+                "title": "Divulgação salta em dezembro, mês de recesso",
+                "showTitle": true,
+                "description": "Sem filtros: R$ 11,0 mi em dezembro, 33% acima da média de jan-nov (R$ 8,3 mi). Valor líquido de divulgação por mês",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 7,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "numeros_3",
+            "multilineTextboxSpec": {
+              "lines": [
+                "#### Outros números de 2025 (sem filtros)\n",
+                "- **R$ 1,0 mi glosados** (não reembolsados) em 9.859 documentos\n",
+                "- **19% dos documentos de combustível** emitidos em sábado ou domingo (R$ 3,7 mi)\n",
+                "- **R$ 8,1 mi de escritório pagos a pessoas físicas** (CPF), em geral aluguel\n",
+                "- **Facebook/Meta e Google: R$ 3,3 mi**, de 150 deputados; o grosso da divulgação vai para agências\n",
+                "- **Uma papelaria atende 274 deputados** de 21 partidos"
+              ]
+            }
+          },
+          "position": {
+            "x": 7,
+            "y": 6,
+            "width": 5,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "tabela_concentracao",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "concentracao",
+                  "disaggregated": true,
+                  "fields": [
+                    {
+                      "name": "deputado",
+                      "expression": "`deputado`"
+                    },
+                    {
+                      "name": "partido_uf",
+                      "expression": "`partido_uf`"
+                    },
+                    {
+                      "name": "fornecedor",
+                      "expression": "`fornecedor`"
+                    },
+                    {
+                      "name": "tipo",
+                      "expression": "`tipo`"
+                    },
+                    {
+                      "name": "valor_fmt",
+                      "expression": "`valor_fmt`"
+                    },
+                    {
+                      "name": "total_fmt",
+                      "expression": "`total_fmt`"
+                    },
+                    {
+                      "name": "pct_fmt",
+                      "expression": "`pct_fmt`"
+                    }
+                  ]
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "deputado",
+                    "displayName": "Deputado"
+                  },
+                  {
+                    "fieldName": "partido_uf",
+                    "displayName": "Partido-UF"
+                  },
+                  {
+                    "fieldName": "fornecedor",
+                    "displayName": "Maior fornecedor"
+                  },
+                  {
+                    "fieldName": "tipo",
+                    "displayName": "Tipo principal"
+                  },
+                  {
+                    "fieldName": "valor_fmt",
+                    "displayName": "Valor com o fornecedor"
+                  },
+                  {
+                    "fieldName": "total_fmt",
+                    "displayName": "Total do deputado"
+                  },
+                  {
+                    "fieldName": "pct_fmt",
+                    "displayName": "% do total"
+                  }
+                ]
+              },
+              "frame": {
+                "title": "Em 36% dos deputados, um só fornecedor leva 30% ou mais do gasto",
+                "showTitle": true,
+                "description": "Maior fornecedor de cada deputado com R$ 100 mil ou mais no ano, do mais concentrado para o menos",
+                "showDescription": true
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 12,
+            "width": 12,
+            "height": 9
           }
         }
       ]
