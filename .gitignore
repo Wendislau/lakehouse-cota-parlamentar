@@ -1,0 +1,10 @@
+# Databricks Asset Bundles (estado local de deploy)
+.databricks/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Sistema
+.DS_Store

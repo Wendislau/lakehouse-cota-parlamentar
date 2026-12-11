@@ -1,0 +1,14 @@
+# Databricks Asset Bundle - Raio-X da Cota Parlamentar
+# Lakehouse (Landing -> Bronze -> Silver -> Gold) com dados abertos da Câmara dos Deputados.
+bundle:
+  name: lakehouse-cota-parlamentar
+
+include:
+  - resources/*.yml
+
+targets:
+  dev:
+    default: true
+    mode: development
+    workspace:
+      host: https://dbc-540db624-6c77.cloud.databricks.com
