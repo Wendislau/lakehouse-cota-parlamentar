@@ -9,6 +9,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable, Iterable
+from datetime import date
 from decimal import Decimal
 
 # Tipos de despesa em que a API já publica o valorLiquido com o sinal certo. Nos demais
@@ -37,6 +38,51 @@ CAMPOS_CHAVE = (
 
 LEGISLATURA_BASE, ANO_BASE = 57, 2023
 DIAS_SEMANA = ("seg", "ter", "qua", "qui", "sex", "sáb", "dom")
+
+# Modos da extração: `incremental` (padrão) consulta só os meses recentes; `completo` varre o ano.
+MODOS = ("incremental", "completo")
+# Meses consultados no modo incremental: o mês de referência e o anterior, que ainda recebem lançamentos.
+MESES_RECENTES = 2
+
+
+def meses_consulta(modo: str, ano: int, hoje: date, recentes: int = MESES_RECENTES) -> list[int]:
+    """Meses do ``ano`` que a extração consulta na API.
+
+    - ``completo``: os 12 meses (reprocessamento do ano inteiro).
+    - ``incremental``: os ``recentes`` meses que terminam no mês de referência, sem sair do ano. O mês
+      de referência é o mês de ``hoje`` se ``ano`` é o ano corrente, e dezembro se o ano já fechou
+      (novembro e dezembro são os últimos a receber lançamentos atrasados).
+
+    Ano futuro não tem despesas: é erro de parâmetro."""
+    if modo not in MODOS:
+        raise ValueError(f"modo inválido: {modo!r} (use {' ou '.join(MODOS)})")
+    if ano > hoje.year:
+        raise ValueError(f"ano {ano} ainda não começou (hoje é {hoje.isoformat()})")
+    if modo == "completo":
+        return list(range(1, 13))
+    if recentes < 1:
+        raise ValueError("recentes deve ser >= 1")
+    referencia = hoje.month if ano == hoje.year else 12
+    return list(range(max(1, referencia - recentes + 1), referencia + 1))
+
+
+def url_despesas(api: str, id_deputado: int, ano: int, meses: Iterable[int], itens: int = 100) -> str:
+    """URL de ``/deputados/{id}/despesas``. Com os 12 meses, consulta o ano sem filtro; senão repete
+    o parâmetro ``mes`` (a API aceita ``mes=11&mes=12`` e o link ``next`` preserva os dois)."""
+    meses = sorted(set(meses))
+    filtro = "" if meses == list(range(1, 13)) else "".join(f"&mes={m}" for m in meses)
+    return f"{api}/deputados/{id_deputado}/despesas?ano={ano}{filtro}&itens={itens}"
+
+
+def ids_para_status(modo: str, ids: Iterable[int], cache: dict[int, dict]) -> list[int]:
+    """Deputados cujo ``/deputados/{id}`` precisa ser consultado.
+
+    No ``completo``, todos (atualiza partido e UF de todos os meses de uma vez). No ``incremental``,
+    só quem não está no cache gravado pelo último ``completo``: os meses recentes ficam com o mesmo
+    partido e UF dos meses antigos, e uma troca de partido entra no próximo ``completo``."""
+    if modo == "completo":
+        return sorted(set(ids))
+    return sorted({i for i in ids if i not in cache})
 
 
 def legislaturas(ano: int) -> list[int]:
