@@ -19,6 +19,9 @@ resources:
           default: "2025"
         - name: catalogo
           default: ${var.catalogo}
+        # incremental: só os meses recentes (corrente e anterior); completo: reprocessa o ano inteiro
+        - name: modo
+          default: incremental
 
       # Agendável: diário às 06:00 (horário de Brasília), pausado para não rodar sozinho
       schedule:
@@ -30,12 +33,13 @@ resources:
 
       tasks:
         - task_key: extract
-          description: "Pagina a API REST (/deputados e /deputados/{id}/despesas) e grava JSON Lines por mês na landing"
+          description: "Pagina a API REST (/deputados e /deputados/{id}/despesas, meses do modo) e grava JSON Lines por mês na landing"
           notebook_task:
             notebook_path: ../src/01_extract.py
             base_parameters:
               ano: "{{job.parameters.ano}}"
               catalogo: "{{job.parameters.catalogo}}"
+              modo: "{{job.parameters.modo}}"
 
         - task_key: bronze
           description: "Auto Loader (availableNow) da landing para {catalogo}.bronze.cota_raw"
