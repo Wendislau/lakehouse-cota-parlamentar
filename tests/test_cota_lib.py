@@ -2,6 +2,7 @@
 
 import json
 import sys
+from datetime import date
 from decimal import Decimal
 from pathlib import Path
 
@@ -16,11 +17,14 @@ from cota_lib import (  # noqa: E402
     dia_semana,
     eh_redondo,
     faixa_concentracao,
+    ids_para_status,
     legislaturas,
+    meses_consulta,
     ordem_registro,
     paginar,
     proximo_link,
     sha256_hex,
+    url_despesas,
     valor_liquido_normalizado,
 )
 
@@ -83,6 +87,63 @@ def test_paginar_expoe_divergencia_com_x_total_count():
     assert len(itens) != total
     with pytest.raises(AssertionError):
         assert len(itens) == total
+
+
+# --- modo incremental: meses consultados --------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("ano", "hoje", "esperado"),
+    [
+        (2026, date(2026, 12, 14), [11, 12]),  # ano corrente: mês corrente e anterior
+        (2026, date(2026, 6, 1), [5, 6]),
+        (2026, date(2026, 1, 15), [1]),  # janeiro: não sai do ano (dezembro é do ano anterior)
+        (2025, date(2026, 12, 14), [11, 12]),  # ano fechado: os 2 últimos meses do ano
+        (2025, date(2026, 1, 15), [11, 12]),
+    ],
+)
+def test_meses_incremental(ano, hoje, esperado):
+    assert meses_consulta("incremental", ano, hoje) == esperado
+
+
+def test_meses_completo_sao_os_12():
+    assert meses_consulta("completo", 2025, date(2026, 12, 14)) == list(range(1, 13))
+    assert meses_consulta("completo", 2026, date(2026, 3, 1)) == list(range(1, 13))
+
+
+def test_meses_incremental_com_janela_maior():
+    assert meses_consulta("incremental", 2026, date(2026, 4, 30), recentes=3) == [2, 3, 4]
+    assert meses_consulta("incremental", 2026, date(2026, 2, 1), recentes=3) == [1, 2]
+
+
+@pytest.mark.parametrize(
+    ("modo", "ano", "recentes"),
+    [
+        ("parcial", 2025, 2),
+        ("INCREMENTAL", 2025, 2),
+        ("incremental", 2027, 2),
+        ("completo", 2027, 2),
+        ("incremental", 2025, 0),
+    ],
+)
+def test_meses_parametros_invalidos(modo, ano, recentes):
+    with pytest.raises(ValueError):
+        meses_consulta(modo, ano, date(2026, 12, 14), recentes=recentes)
+
+
+def test_url_despesas():
+    api = "https://api"
+    assert url_despesas(api, 7, 2025, range(1, 13)) == "https://api/deputados/7/despesas?ano=2025&itens=100"
+    assert url_despesas(api, 7, 2025, [12, 11]) == "https://api/deputados/7/despesas?ano=2025&mes=11&mes=12&itens=100"
+    assert url_despesas(api, 7, 2026, [1]) == "https://api/deputados/7/despesas?ano=2026&mes=1&itens=100"
+
+
+def test_ids_para_status():
+    cache = {1: {"siglaPartido": "A"}, 2: {"siglaPartido": "B"}}
+    assert ids_para_status("completo", [3, 1, 2, 1], cache) == [1, 2, 3]
+    assert ids_para_status("incremental", [3, 1, 2], cache) == [3]
+    assert ids_para_status("incremental", [1, 2], cache) == []
+    assert ids_para_status("incremental", [1, 2], {}) == [1, 2]
 
 
 def test_proximo_link():
